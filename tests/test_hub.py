@@ -294,3 +294,16 @@ def test_hub_updates_leds_on_change(hub):
     hub.leds = LedWriter(sent_leds.append)
     hub.handle_osc("/hub/register", ["kick", 0])
     assert any(m.note == 0 and m.velocity > 0 for m in sent_leds)
+
+
+def test_tempo_centres_once_link_has_peers(hub_with_link):
+    hub, link = hub_with_link
+    link.peers, link.bpm = 0, 120           # Link not joined yet at start
+    hub.start()
+    assert hub.tempo_centre == 120
+    link.peers, link.bpm = 1, 126
+    hub.tick()
+    assert hub.tempo_centre == 126
+    link.bpm = 130
+    hub.tick()
+    assert hub.tempo_centre == 126          # only the first join centres

@@ -54,6 +54,7 @@ class Hub(QObject):
         self.takeover = {k: SoftTakeover() for k in ("master_volume", "tempo", *(f"master_eq_{b}" for b in BANDS))}
         self.takeover["tempo"].screen_set(0.5)   # slider must pass its centre before it takes over
         self.tempo_centre = 120.0
+        self._tempo_centred = False     # set once Link has a session to centre on
         # Master fields the hub has a real value for (hardware or screen). Others go
         # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
         self.known = set()
@@ -192,7 +193,10 @@ class Hub(QObject):
         if self.flush:
             self.flush()
         if self.link:
-            self.clock.emit(self.link.read())
+            snap = self.link.read()
+            if not self._tempo_centred and snap.peers > 0:
+                self.centre_tempo()      # the hub often starts before Link has joined the session
+            self.clock.emit(snap)
         master = sum(self._levels.values()) * self.state.master.volume
         out = dict(self._levels, master=master)
         self.last_clip = master > 1.0
@@ -282,7 +286,9 @@ class Hub(QObject):
     def centre_tempo(self):
         """Make the slider's centre the current Link tempo."""
         if self.link:
-            self.tempo_centre = self.link.read().bpm
+            snap = self.link.read()
+            self.tempo_centre = snap.bpm
+            self._tempo_centred = snap.peers > 0
 
     def _fx_changed(self):
         self.send(*fx_master_msg(self.state.master))
