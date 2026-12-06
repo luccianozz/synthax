@@ -270,11 +270,21 @@ def test_fx_on_toggle_and_level(hub, sent):
     assert sent[-1][1][2] == 0.25
 
 
-def test_fx_defaults_sent_on_register_and_screen_fx_edit(hub, sent):
+def test_fx_not_sent_on_register_until_known(hub, sent):        # review I1
     hub.handle_osc("/hub/register", ["kick", 0])
-    assert ("/mix/fx_master", ["echo", 0, 0.5, 1.0]) in sent
+    assert not any(a == "/mix/fx_master" for a, _ in sent)   # a restarted hub must not reset a playing FX
     hub.screen_edit(lambda s: setattr(s.master, "fx_type", "lpf"), fx=True)
     assert sent[-1] == ("/mix/fx_master", ["lpf", 0, 0.5, 1.0])
+    sent.clear()
+    hub.handle_osc("/hub/register", ["sub", 1])
+    assert ("/mix/fx_master", ["lpf", 0, 0.5, 1.0]) in sent
+
+
+def test_master_is_adopts_fx_for_display(hub):
+    hub.handle_osc("/hub/master_is", [0.7, 0, 0, 0, 0, 0.8, 1.0, "reverb", 1, 0.3, 2.0])
+    m = hub.state.master
+    assert (m.fx_type, m.fx_on, m.fx_mix, m.fx_beats) == ("reverb", True, 0.3, 2.0)
+    assert not hub.fx_known
 
 
 # ---- M6 Task 2: LEDs ----
@@ -307,3 +317,30 @@ def test_tempo_centres_once_link_has_peers(hub_with_link):
     link.bpm = 130
     hub.tick()
     assert hub.tempo_centre == 126          # only the first join centres
+
+
+def test_centre_tempo_rearms_slider(hub_with_link):             # review C1
+    hub, link = hub_with_link
+    link.bpm = 126
+    hub.start()
+    hub.handle_action(Action("tempo", None, 0.5))
+    hub.handle_action(Action("tempo", None, 0.75))
+    assert abs(link.set_calls[-1] - 131.04) < 0.01
+    hub.centre_tempo()
+    n = len(link.set_calls)
+    hub.handle_action(Action("tempo", None, 0.76))                # one tick after re-centring
+    assert len(link.set_calls) == n                               # no jump: slider must pass centre again
+    hub.handle_action(Action("tempo", None, 0.5))
+    assert abs(link.set_calls[-1] - 131.04) < 0.01               # centre is now the tempo it was re-centred at
+
+
+def test_outside_tempo_change_rearms_slider(hub_with_link):
+    hub, link = hub_with_link
+    link.bpm = 126
+    hub.start()
+    hub.handle_action(Action("tempo", None, 0.5))
+    hub.handle_action(Action("tempo", None, 0.75))
+    link.bpm = 124                                                # another peer changed the tempo
+    n = len(link.set_calls)
+    hub.handle_action(Action("tempo", None, 0.76))
+    assert len(link.set_calls) == n and hub.tempo_centre == 124

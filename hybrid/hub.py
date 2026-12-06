@@ -55,6 +55,8 @@ class Hub(QObject):
         self.takeover["tempo"].screen_set(0.5)   # slider must pass its centre before it takes over
         self.tempo_centre = 120.0
         self._tempo_centred = False     # set once Link has a session to centre on
+        self._last_set_bpm = None       # what the slider last set; a different Link tempo means an outside change
+        self.fx_known = False           # beat FX values seen from hardware/screen; before that, never sent
         # Master fields the hub has a real value for (hardware or screen). Others go
         # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
         self.known = set()
@@ -93,9 +95,13 @@ class Hub(QObject):
             m.cue = not m.cue
             self._master_changed("cue")
         elif a.kind == "tempo":
+            if self.link and self._last_set_bpm is not None and abs(self.link.read().bpm - self._last_set_bpm) > 0.05:
+                self.centre_tempo()      # someone else moved the tempo: don't jump back, re-arm the slider
             v = self.takeover["tempo"].feed(a.value)
             if v is not None and self.link:
-                self.link.set_tempo(self.tempo_centre * (1 + (v - 0.5) * 2 * TEMPO_RANGE))
+                bpm = self.tempo_centre * (1 + (v - 0.5) * 2 * TEMPO_RANGE)
+                self.link.set_tempo(bpm)
+                self._last_set_bpm = bpm
         elif a.kind == "crossfader":
             m.xf = sin(a.value * pi / 2)
             self._master_changed("xf")
@@ -126,11 +132,14 @@ class Hub(QObject):
         elif addr == "/hub/master_is":
             # Sonic Pi's current master after a hub restart: shown, but not "known" for sending
             m = self.state.master
-            vals = [float(v) for v in args]
+            vals = [float(v) for v in args[:7]]
             m.volume, m.low_db, m.mid_db, m.high_db = vals[0:4]
             m.cue, m.cue_level = vals[4] == 1, vals[5]
             if len(vals) > 6:
                 m.xf = vals[6]
+            if len(args) > 10:
+                m.fx_type, m.fx_on = str(args[7]), float(args[8]) == 1
+                m.fx_mix, m.fx_beats = float(args[9]), float(args[10])
             self._changed(save=False)
         elif addr == "/hub/register":
             name, order = str(args[0]), int(args[1])
@@ -140,7 +149,8 @@ class Hub(QObject):
             s = self.state.strips[name]
             self.send(*strip_msg(s))
             self.send(*fx_msg(s))
-            self.send(*fx_master_msg(self.state.master))
+            if self.fx_known:
+                self.send(*fx_master_msg(self.state.master))
             if self.known:
                 self.send(*self._master_msg())
             self._changed(save=False)
@@ -184,6 +194,7 @@ class Hub(QObject):
             self.known |= fields
             self.send(*self._master_msg())
         if fx:
+            self.fx_known = True
             self.send(*fx_master_msg(m))
         self._changed()
 
@@ -284,13 +295,18 @@ class Hub(QObject):
         return addr, [v if f in self.known else KEEP for f, v in zip(MASTER_FIELDS, args)]
 
     def centre_tempo(self):
-        """Make the slider's centre the current Link tempo."""
+        """Make the slider's centre the current Link tempo. The slider is re-armed:
+        it must pass its centre again before it moves the tempo, so re-centring
+        can never jump the tempo (a jump kills Sonic Pi's loops)."""
         if self.link:
             snap = self.link.read()
             self.tempo_centre = snap.bpm
             self._tempo_centred = snap.peers > 0
+            self._last_set_bpm = None
+            self.takeover["tempo"].screen_set(0.5)
 
     def _fx_changed(self):
+        self.fx_known = True
         self.send(*fx_master_msg(self.state.master))
         self._changed()
 

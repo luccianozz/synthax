@@ -73,7 +73,7 @@ $sent.clear
 __mix_hello
 raise "hello replies: #{$sent.inspect}" unless $sent[0] == ["/hub/song", "s"] &&
   $sent[1] == ["/hub/register", "kick", 0] && $sent[2] == ["/hub/register", "hat", 1] &&
-  $sent[3][0] == "/hub/master_is" && $sent[3].size == 8
+  $sent[3][0] == "/hub/master_is" && $sent[3].size == 12
 puts "hello ok"
 
 # M6 Task 4: crossfader is the 7th master value; 6-value messages still work

@@ -222,7 +222,8 @@ def __mix_hello
   $__mix_names.each_with_index { |n, i| osc_send *$__mix_hub, "/hub/register", n, i }
   m = $__mix_master
   osc_send *$__mix_hub, "/hub/master_is", m[:volume].to_f, m[:low].to_f, m[:mid].to_f, m[:high].to_f,
-           (m[:cue] ? 1 : 0), m[:cue_level].to_f, (m[:xf] || 1.0).to_f
+           (m[:cue] ? 1 : 0), m[:cue_level].to_f, (m[:xf] || 1.0).to_f,
+           (m[:fx_type] || "echo").to_s, (m[:fx_on] ? 1 : 0), (m[:fx_mix] || 0.5).to_f, (m[:fx_beats] || 1.0).to_f
 end
 
 # Control loops: started (or kept) by every song/strip call, so they survive Stop.
