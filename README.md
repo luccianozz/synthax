@@ -60,6 +60,35 @@ All three pass: hybrid mode is built in M5. Any failure: studio mode stays the w
 | M8 BEAT JUMP pads (2026-12-06) | Pass | Deck 2 pads in BEAT JUMP mode: ch 10 notes 32-39 (pad 1 = 32). Log: `spike/midi_m8.csv` |
 | M6 LEDs | Pass | Deck 2 CUE: ch 2 n84 vel 127. Deck 2 pads: ch 10 notes 0-7 vel 127 (deck 1 pads: ch 8). SHIFT+pad sends ch 11. With Rekordbox running the hub's 2 s refresh keeps them right; Rekordbox darkens them only while SHIFT is held. Without any host the DDJ-400 starts a demo light show after a while, which confuses LED tests. |
 
+## Hearing Rekordbox (M9): the live waveform and real meters
+
+The mixer can hear Rekordbox's master through a virtual loopback and show a live
+waveform of deck 1 (coloured by frequency content: dark green = bass, green = mids,
+pale = highs) with the Link beat grid, a real DECK 1 level meter, a real CLIP light,
+and a spectrum behind the master EQ. Setup, once:
+
+1. `brew install blackhole-2ch`, then `sudo killall coreaudiod` (or reboot) so the
+   device appears. Check with `python3 hybrid_check.py devices`.
+2. **System Settings → Sound → Output → BlackHole 2ch** (the Mac's default output).
+3. **Rekordbox → Preferences → Audio → Configuration**: Audio = **DDJ-400**, and switch
+   **PC MASTER OUT** on ("Output audio from the computer's built-in speakers and your DJ
+   equipment"). Rekordbox then mirrors its master to the default output, i.e. BlackHole,
+   while master and headphones stay on the DDJ-400.
+
+That is the whole recipe. **Do not** route Rekordbox through a Multi-Output or Aggregate
+device: Rekordbox only offers the DDJ-400's named channel pairs, a 2-channel device loses
+the headphone cue, and a mis-clocked aggregate left the controller distorted until it was
+unplugged. If the DDJ-400 ever sounds wrong: Rekordbox Preferences → Audio →
+**Reset to defaults**, then unplug and replug the controller.
+
+Without the loopback (PC MASTER OUT off, or another default output) the mixer says
+"no loopback (meters estimated)" and keeps working with estimates. Sonic Pi's own
+meters stay estimates either way; only Rekordbox's audio is captured.
+
+**Tempo:** with LINK on, Rekordbox keeps a newly loaded track at the session tempo. Type
+the track's BPM in the mixer's top-bar box and click **Set**: the session glides there
+over 2 s (a jump would make Sonic Pi's loops fall behind and die).
+
 ## Hybrid mode: how to run
 
 1. **Rekordbox**: Performance mode, LINK on (global section). Keep **deck 2 empty and paused**: its pads and fader also drive the Sonic Pi mixer, and a track on deck 2 plays when you press a pad.
