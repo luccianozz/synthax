@@ -273,6 +273,7 @@ class Hub(QObject):
             snap = self.link.read()
             if not self._tempo_centred and snap.peers > 0:
                 self.centre_tempo()      # the hub often starts before Link has joined the session
+                self.send("/mix/hello", [])   # ask again: the start-up answer (/hub/bar_is) could not be placed
             self.clock.emit(snap)
         master = sum(self._levels.values()) * self.state.master.volume
         out = dict(self._levels, master=master)

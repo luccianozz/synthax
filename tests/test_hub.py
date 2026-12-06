@@ -653,3 +653,19 @@ def test_mark_moves_song_bar(hub_with_link, sent):
     hub.phrase.mark_nearest(0.0)
     hub.handle_action(Action("phrase_mark", None, 1.0))
     assert hub.phrase.start_bar == 12 and sent[-1] == ("/mix/start", [1])
+
+
+def test_hello_again_once_link_joins(hub_with_link, sent):     # E2E: restarted hub asked before Link had peers
+    hub, link = hub_with_link
+    link.peers = 0
+    link.beat = 48.0
+    hub.handle_osc("/hub/bar_is", [5])                        # answer to the start-up hello: cannot place it yet
+    assert hub.phrase.start_bar is None
+    sent.clear()
+    hub.tick()
+    assert not any(m[0] == "/mix/hello" for m in sent)
+    link.peers = 1
+    hub.tick()
+    assert ("/mix/hello", []) in sent                         # Sonic Pi answers /hub/bar_is again
+    hub.handle_osc("/hub/bar_is", [5])
+    assert hub.phrase.start_bar == 8
