@@ -7,6 +7,7 @@ DECK1_CH = 1
 DECK2_CH = 2
 PAD_CH = 10                 # deck 2 pads
 PAD_NOTES = range(0, 8)     # Hot Cue mode
+PAD_SHIFT_CH = 11           # SHIFT + pad: same notes on the next channel (captured 2026-12-06)
 CUE_CH = 2                  # deck 2 headphone CUE (verified in the v1 spike)
 CUE_NOTE = 84
 # M6 controls (captured 2026-12-06, spike/midi_m6.csv)
@@ -79,6 +80,8 @@ class MidiDecoder:
             return None
         if ch == PAD_CH and note in PAD_NOTES:
             return Action("pad_shift" if self.shift else "pad", note, 1.0)
+        if ch == PAD_SHIFT_CH and note in PAD_NOTES:
+            return Action("pad_shift", note, 1.0)
         if ch == FX_ON_CH and note in (FX_ON_NOTE, FX_BEAT_DOWN_NOTE, FX_BEAT_UP_NOTE):
             if not self.fx_ch2:
                 return None
