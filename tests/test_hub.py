@@ -156,3 +156,31 @@ def test_osc_handled_in_arrival_order(hub):                              # revie
     from pythonosc.osc_server import BlockingOSCUDPServer
     hub.start()
     assert type(hub._server) is BlockingOSCUDPServer
+
+
+def test_pad_is_quantized_and_pad_shift_to_bar(hub_with_link, sent):
+    hub, link = hub_with_link
+    link.beat = 69.3
+    hub.start()
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.handle_action(Action("pad", 0, 1.0))
+    assert hub.scheduler.pending == {"kick": 70.0}
+    assert hub.state.strips["kick"].on is True          # not yet
+    hub.handle_action(Action("pad_shift", 0, 1.0))
+    assert hub.scheduler.pending == {"kick": 72.0}
+
+
+def test_pending_changed_signal_and_fire(hub_with_link, sent):
+    hub, link = hub_with_link
+    link.beat = 69.3
+    timers = []
+    hub.start()
+    hub.scheduler.timer_factory = lambda ms, fn: timers.append(fn)
+    seen = []
+    hub.pending_changed.connect(seen.append)
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.handle_action(Action("pad", 0, 1.0))
+    assert seen[-1] == {"kick": 70.0}
+    timers[-1]()
+    assert hub.state.strips["kick"].on is False and seen[-1] == {}
+    assert sent[-1] == ("/mix/strip", ["kick", 0, 0.8, 100, 0, 1000, 0, 8000, 0])

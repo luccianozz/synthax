@@ -10,6 +10,7 @@ from pythonosc import dispatcher, osc_server
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
 from hybrid.osc_proto import HUB_PORT, KEEP, fx_msg, master_msg, strip_msg
+from hybrid.quantize import HIT_OFFSET_BEATS, Scheduler, next_bar, next_beat
 from hybrid.state import SoftTakeover, db_to_knob, knob_to_db
 
 CONTROLLER = "DDJ-400"
@@ -17,7 +18,6 @@ RETRY_SECONDS = 2
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
 MASTER_FIELDS = ("volume", "low", "mid", "high", "cue", "cue_level")   # /mix/master order
-HIT_OFFSET_BEATS = 0.13   # measured: Sonic Pi hits arrive this early vs the Link grid (spike 4)
 
 
 class Hub(QObject):
@@ -28,6 +28,7 @@ class Hub(QObject):
     clip = Signal(bool)
     deck1 = Signal(dict)                # volume, low, mid, high (0..1)
     controller = Signal(bool)
+    pending_changed = Signal(dict)      # strip name -> Link beat a quantized change lands on
 
     _midi_in = Signal(object)           # marshal MIDI and OSC threads onto the Qt thread
     _osc_in = Signal(str, list)
@@ -39,6 +40,8 @@ class Hub(QObject):
         self.flush = flush       # sender flush (rate-limited OSC), called every tick
         self.mixes_root = Path(mixes_root)
         self.link = link
+        self.scheduler = Scheduler(link)
+        self.scheduler.on_change = self.pending_changed.emit
         self.osc_port = osc_port
         self.song = None
         self.saver = DebouncedSaver(self._save)
@@ -76,12 +79,12 @@ class Hub(QObject):
         elif a.kind == "cue":
             m.cue = not m.cue
             self._master_changed("cue")
-        elif a.kind == "pad":
+        elif a.kind in ("pad", "pad_shift"):
             s = self.state.strip_at(a.target)
             if s:
-                s.on = not s.on
-                self.send(*strip_msg(s))
-                self._changed()
+                beat = self.link.read().beat if self.link else 0.0
+                at = next_bar(beat) if a.kind == "pad_shift" else next_beat(beat)
+                self.scheduler.schedule(s.name, at, lambda s=s: self._toggle(s))
         elif a.kind in ("deck1_volume", "deck1_eq"):
             self.deck1_values[a.target or "volume"] = a.value
             self.deck1.emit(dict(self.deck1_values))
@@ -195,6 +198,11 @@ class Hub(QObject):
     def _on_osc(self, addr, *args):
         # Must return None: python-osc 1.10 sends a return value back as a reply.
         self._osc_in.emit(addr, list(args))
+
+    def _toggle(self, s):
+        s.on = not s.on
+        self.send(*strip_msg(s))
+        self._changed()
 
     def _on_midi(self, msg):
         a = self.decoder.feed(msg)
