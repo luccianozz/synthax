@@ -114,34 +114,23 @@ def test_shift_pad_arrives_on_its_own_channel():          # captured: DDJ-400 se
     assert d.feed(note_on(ch=PAD_SHIFT_CH, n=1, v=0)) is None
 
 
-# ---- M8 Task 2: scene pads (BEAT JUMP mode), hold to save ----
-from hybrid.midi_map import SCENE_CH, SCENE_NOTES
+# ---- M8 Task 2: scene pads (BEAT JUMP mode): tap = recall, SHIFT+pad = save ----
+from hybrid.midi_map import SCENE_CH, SCENE_NOTES, SCENE_SAVE_CH
 
 
-def test_scene_pad_short_press_recalls_on_release():
-    t = [0.0]
-    d = MidiDecoder(clock=lambda: t[0])
-    assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[2], v=127)) is None
-    t[0] = 0.99
-    assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[2], v=0)) == Action("scene", 2, 1.0)
+def test_scene_pad_press_recalls_at_once():
+    d = MidiDecoder()
+    assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[2], v=127)) == Action("scene", 2, 1.0)
+    assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[2], v=0)) is None
 
 
-def test_scene_pad_hold_saves():                        # Review Focus 2
-    t = [0.0]
-    d = MidiDecoder(clock=lambda: t[0])
-    d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[0], v=127))
-    t[0] = 1.01
-    assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[0], v=0)) == Action("scene_save", 0, 1.0)
+def test_shift_scene_pad_saves():
+    d = MidiDecoder()
+    assert d.feed(note_on(ch=SCENE_SAVE_CH, n=SCENE_NOTES[0], v=127)) == Action("scene_save", 0, 1.0)
+    assert d.feed(note_on(ch=SCENE_SAVE_CH, n=SCENE_NOTES[0], v=0)) is None
 
 
-def test_release_without_press_does_nothing():
-    assert MidiDecoder().feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[0], v=0)) is None
-
-
-def test_reset_forgets_held_scene_pads():
-    t = [0.0]
-    d = MidiDecoder(clock=lambda: t[0])
+def test_long_press_never_saves():                      # the user's normal taps last over a second
+    d = MidiDecoder()
     d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[1], v=127))
-    d.reset()
-    t[0] = 5.0
     assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[1], v=0)) is None

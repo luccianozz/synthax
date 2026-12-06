@@ -88,7 +88,7 @@ end
 | Deck 2 tempo slider | Link session tempo, ±8 % around the centre (Rekordbox's deck follows too, since LINK is on). **Centre tempo** in the window re-centres |
 | Crossfader | Sonic Pi on the deck 2 side, constant-power curve |
 | BEAT FX (CH SELECT on **2**): FX ON, level knob, BEAT ◀ ▶ | Echo / low-pass / high-pass / reverb on Sonic Pi (type chosen in the window). On 1 or MASTER the hub ignores the section and Rekordbox uses it |
-| Deck 2 pads in **BEAT JUMP** mode | Scenes: press = recall on the next bar (or phrase, chosen in the window); hold 1 s = save the current mix into that slot |
+| Deck 2 pads in **BEAT JUMP** mode | Scenes: pad = recall on the next bar (or phrase, chosen in the window); **SHIFT + pad** = save the current mix into that slot |
 | Window | Per-strip EQ curve, effects, volume, on/off; phrase start; deck 1 levels; scenes bar (click recall, right-click save, double-click rename); song browser (double-click runs a song in Sonic Pi, Stop all, Record) |
 
 Things to know:
