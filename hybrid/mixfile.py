@@ -20,6 +20,7 @@ def save_mix(path: Path, state: MixerState) -> None:
         "master": asdict(state.master),
         "strips": {n: asdict(s) for n, s in state.strips.items()},
         "order": state.order,
+        "scenes": {str(i): sc for i, sc in state.scenes.items()},
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -40,6 +41,7 @@ def load_mix(path: Path) -> MixerState:
         for name, s in data.get("strips", {}).items():
             state.strips[name] = _clean_strip(name, s)
         state.order = [n for n in data.get("order", []) if n in state.strips]
+        state.scenes = _clean_scenes(data.get("scenes", {}))
     except (ValueError, TypeError, KeyError, AttributeError):
         os.replace(path, path.with_name(path.name + ".bad"))   # keep it for a human, start clean
         return MixerState()
@@ -48,6 +50,21 @@ def load_mix(path: Path) -> MixerState:
 
 def _clamp(v, lo, hi):
     return min(max(float(v), lo), hi)
+
+
+def _clean_scenes(raw):
+    """Scenes from the file: keep well-formed ones in slots 0-7, drop the rest."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, sc in raw.items():
+        try:
+            i = int(key)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < 8 and isinstance(sc, dict) and isinstance(sc.get("strips"), dict) and isinstance(sc.get("master"), dict):
+            out[i] = {"name": str(sc.get("name", "")), "strips": sc["strips"], "master": sc["master"]}
+    return out
 
 
 def _clean_strip(name, s):

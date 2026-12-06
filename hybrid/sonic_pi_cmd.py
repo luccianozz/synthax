@@ -1,0 +1,69 @@
+"""Drive Sonic Pi through its own command port: run code, stop, record.
+
+The spider port and the token change on every Sonic Pi boot; both are read
+from gui.log on each use, so a restarted Sonic Pi keeps working.
+"""
+import re
+from pathlib import Path
+
+from pythonosc.udp_client import SimpleUDPClient
+
+GUI_LOG = Path.home() / ".sonic-pi" / "log" / "gui.log"
+DAEMON_RE = re.compile(r"daemon_stdout: (-?\d+)")
+# daemon_stdout prints, per boot: daemon port, gui port, spider port, ..., osc cues port, token
+SPIDER_INDEX, TOKEN_INDEX, VALUES_PER_BOOT = 2, 5, 6
+
+
+def read_port_and_token(gui_log: Path):
+    try:
+        values = DAEMON_RE.findall(Path(gui_log).read_text(errors="replace"))
+    except OSError:
+        return None
+    if len(values) < VALUES_PER_BOOT:
+        return None
+    last = values[-VALUES_PER_BOOT:]
+    return int(last[SPIDER_INDEX]), int(last[TOKEN_INDEX])
+
+
+class SonicPiCommand:
+    def __init__(self, gui_log: Path = GUI_LOG, send=None):
+        self.gui_log = Path(gui_log)
+        self._send = send or self._udp_send    # (port, address, args) -> None
+
+    @staticmethod
+    def _udp_send(port, addr, args):
+        SimpleUDPClient("127.0.0.1", port).send_message(addr, args)
+
+    def reachable(self) -> bool:
+        return read_port_and_token(self.gui_log) is not None
+
+    def _cmd(self, addr, args) -> bool:
+        pt = read_port_and_token(self.gui_log)
+        if not pt:
+            return False
+        port, token = pt
+        try:
+            self._send(port, addr, [token, *args])
+        except Exception:
+            return False
+        return True
+
+    def run_code(self, code: str) -> bool:
+        return self._cmd("/run-code", [code])
+
+    def run_file(self, path) -> bool:
+        try:
+            return self.run_code(Path(path).read_text())
+        except OSError:
+            return False
+
+    def stop_all(self) -> bool:
+        return self._cmd("/stop-all-jobs", [])
+
+    def record_start(self) -> bool:
+        return self.run_code("recording_start")
+
+    def record_stop(self, path) -> bool:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return self.run_code(f'recording_stop; recording_save "{path}"')

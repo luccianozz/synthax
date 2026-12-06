@@ -85,6 +85,7 @@ class MixerState:
         self.strips: dict[str, StripState] = {}
         self.order: list[str] = []
         self.master = MasterState()
+        self.scenes: dict[int, dict] = {}     # 0-7 -> scene dict (hybrid/scenes.py)
 
     def register(self, names: list[str]) -> None:
         """Show these strips in this order; settings of known strips are kept."""

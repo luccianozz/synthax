@@ -1,4 +1,5 @@
 """DDJ-400 MIDI messages to mixer actions. Channels here are 1-based, as in midi_log.csv."""
+import time
 from collections import namedtuple
 
 Action = namedtuple("Action", "kind target value")
@@ -8,6 +9,9 @@ DECK2_CH = 2
 PAD_CH = 10                 # deck 2 pads
 PAD_NOTES = range(0, 8)     # Hot Cue mode
 PAD_SHIFT_CH = 11           # SHIFT + pad: same notes on the next channel (captured 2026-12-06)
+SCENE_CH = 10               # deck 2 pads in BEAT JUMP mode (provisional until the M8 capture)
+SCENE_NOTES = list(range(32, 40))
+SCENE_HOLD_S = 1.0          # hold a scene pad this long to save instead of recall
 CUE_CH = 2                  # deck 2 headphone CUE (verified in the v1 spike)
 CUE_NOTE = 84
 # M6 controls (captured 2026-12-06, spike/midi_m6.csv)
@@ -31,7 +35,8 @@ LSB_OFFSET = 32             # 14-bit: LSB arrives on MSB + 32 (19 -> 51, 7 -> 39
 
 
 class MidiDecoder:
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
         self.reset()
 
     def reset(self):
@@ -39,6 +44,7 @@ class MidiDecoder:
         self._msb = {}      # (channel, msb cc) -> last MSB value
         self.shift = False
         self.fx_ch2 = True  # CH SELECT on 2 (assumed when the switch is silent)
+        self._scene_down = {}   # scene index -> press time
 
     def feed(self, msg):
         ch = msg.channel + 1
@@ -69,10 +75,21 @@ class MidiDecoder:
             return Action("deck1_volume" if deck1 else "master_volume", None, value)
         return Action("deck1_eq" if deck1 else "master_eq", EQ_CC[control], value)
 
+    def _scene(self, i, velocity):
+        if velocity > 0:
+            self._scene_down[i] = self.clock()
+            return None
+        t0 = self._scene_down.pop(i, None)
+        if t0 is None:
+            return None
+        return Action("scene_save" if self.clock() - t0 >= SCENE_HOLD_S else "scene", i, 1.0)
+
     def _note(self, ch, note, velocity):
         if (ch, note) == (SHIFT_CH, SHIFT_NOTE):
             self.shift = velocity > 0
             return None
+        if ch == SCENE_CH and note in SCENE_NOTES:
+            return self._scene(SCENE_NOTES.index(note), velocity)
         if velocity == 0:
             return None
         if ch == FX_ON_CH and note in FX_CH_SELECT_NOTES:
