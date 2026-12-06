@@ -24,6 +24,7 @@ CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
 AUDIO_RETRY_SECONDS = 5
 HIT_RECENT_SECONDS = 3.0
+JUMP_LEAD_SECONDS = 0.7      # Sonic Pi's schedule-ahead (0.5 s) + OSC and its control loop
 CLIP_HOLD_SECONDS = 1.0
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
@@ -522,7 +523,7 @@ class Hub(QObject):
         snap = self._peers_snap()
         if not snap:
             return False
-        self.phrase.jump(snap.beat, song_bar)
+        self.phrase.jump(snap.beat, song_bar, lead_beats=JUMP_LEAD_SECONDS * snap.bpm / 60)
         self._send_start()
         return True
 

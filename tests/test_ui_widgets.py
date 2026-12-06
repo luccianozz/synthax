@@ -369,3 +369,14 @@ def test_timeline_click_maps_to_bar(qapp):                         # M15: names 
     assert got == [17]
     t.set_position(200)                                              # scrolled
     assert t.first_bar() > 1 and t.bar_at(70 + 0.5 * 600 / 64) == t.first_bar()
+
+
+def test_timeline_only_left_click_jumps(qapp):                     # M15 review M2 (re-graded)
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from hybrid.ui.timeline import TimelineWidget
+    t = TimelineWidget(); t.set_blocks(["kick"], {"kick": []}); t.resize(670, 60)
+    got = []; t.bar_clicked.connect(got.append)
+    QTest.mouseClick(t, Qt.RightButton, pos=QPoint(300, 30))
+    QTest.mouseClick(t, Qt.MiddleButton, pos=QPoint(300, 30))
+    assert got == []

@@ -75,6 +75,8 @@ class TimelineWidget(QWidget):
         return self.first_bar() + int((x - LABEL_W) // bw)
 
     def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:              # a stray right/middle click must not jump a live set
+            return super().mousePressEvent(e)
         bar = self.bar_at(e.position().x())
         if bar is not None:
             self.bar_clicked.emit(bar)

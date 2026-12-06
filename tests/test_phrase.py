@@ -30,3 +30,10 @@ def test_jump_makes_next_bar_line_the_target():                   # M15
     assert p.song_bar(13) == 95 and p.marked is True
     p.jump(48.5, -3)
     assert p.song_bar(13) == 1                  # clamped
+
+
+def test_jump_late_in_a_bar_targets_the_line_after():              # M15 review I1
+    p = PhraseCounter(); p.jump(47.6, 113, lead_beats=1.5)  # 3.6 beats into link bar 11: bar 12's line is too close
+    assert p.song_bar(13) == 113
+    p.jump(44.5, 113, lead_beats=1.5)                       # early in bar 11: the next line (12) is fine
+    assert p.song_bar(12) == 113

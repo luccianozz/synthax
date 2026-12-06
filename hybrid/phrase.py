@@ -17,9 +17,10 @@ class PhraseCounter:
         self.start_bar = round(beat / BAR_BEATS)
         self.marked = True
 
-    def jump(self, beat: float, song_bar: int):
-        """The next bar line becomes this song bar (a real mark: the hub owns it)."""
-        next_bar = int(beat // BAR_BEATS) + 1
+    def jump(self, beat: float, song_bar: int, lead_beats: float = 0.0):
+        """The next bar line at least lead_beats away becomes this song bar (a real mark).
+        Sonic Pi schedules ahead, so a line closer than its lead is already committed."""
+        next_bar = int(-(-(beat + lead_beats) // BAR_BEATS))              # ceil
         self.start_bar = next_bar - max(1, int(song_bar)) + 1
         self.marked = True
 
