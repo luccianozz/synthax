@@ -1,0 +1,139 @@
+# Hybrid mode strip library for Sonic Pi 5.
+# Loaded at Sonic Pi start from ~/.sonic-pi/config/init.rb:
+#   run_file "/Users/lucianozavalazelada/PycharmProjects/synthax/sonicpi/strip.rb"
+#
+# In a buffer:
+#   mix :deep_minimal          # names the song (settings: mixes/deep_minimal.mix.json)
+#   strip :kick do ... end     # like live_loop, plus EQ, effects, level, headphone cue
+#
+# Each strip is wrapped, outermost first:
+#   master level (deck 2 fader) > headphone copy to outs 3-4 (pre-fader, post-EQ)
+#   > master EQ (4 stacked :eq nodes, so a -60 dB kill is possible)
+#   > strip level (volume, on/off) > strip EQ > the strip's effect chain > body
+# The hub (python -m hybrid) sends values over OSC; they are applied to the
+# running effect nodes at once. Without the hub everything plays at defaults,
+# with the master at full volume so strips are audible on their own.
+
+$__mix_hub = ["localhost", 4561]
+$__mix_order = 0
+$__mix_master ||= { volume: 1.0, low: 0.0, mid: 0.0, high: 0.0, cue: false, cue_level: 0.8 }
+$__mix_strips ||= {}
+$__mix_fx ||= {}
+$__mix_nodes ||= {}
+
+MIX_EQ_DB = 15.0          # one :eq node spans -1..1 = -15..+15 dB
+MIX_MASTER_EQ_NODES = 4
+MIX_MASTER_FREQS = [100, 1000, 8000]
+
+def __mix_eq_opts(lo_f, lo_db, mid_f, mid_db, hi_f, hi_db, nodes = 1)
+  g = ->(db) { (db / nodes / MIX_EQ_DB).clamp(-1.0, 1.0) }
+  { low_shelf: g.(lo_db), low_shelf_note: hz_to_midi(lo_f),
+    mid: g.(mid_db), mid_note: hz_to_midi(mid_f),
+    high_shelf: g.(hi_db), high_shelf_note: hz_to_midi(hi_f) }
+end
+
+def __mix_master_eq_opts
+  m = $__mix_master
+  f = MIX_MASTER_FREQS
+  __mix_eq_opts(f[0], m[:low], f[1], m[:mid], f[2], m[:high], MIX_MASTER_EQ_NODES)
+end
+
+def __mix_strip_defaults
+  { on: true, volume: 0.8, eq: [[100, 0.0], [1000, 0.0], [8000, 0.0]] }
+end
+
+def __mix_strip_eq_opts(st)
+  __mix_eq_opts(*st[:eq].flatten)
+end
+
+def __mix_cue_amp
+  $__mix_master[:cue] ? $__mix_master[:cue_level] : 0
+end
+
+# Nest with_fx calls from a list of [key, fx, opts], keeping each node by key.
+def __mix_nest(specs, nodes, &body)
+  return body.call if specs.empty?
+  key, fx, opts = specs.first
+  with_fx fx, opts do |node|
+    nodes[key] = node
+    __mix_nest(specs.drop(1), nodes, &body)
+  end
+end
+
+# Report every sound a strip makes, for the step pattern and the level estimate.
+module MixHits
+  %i[sample synth play].each do |m|
+    define_method(m) do |*args, **opts, &blk|
+      name = Thread.current[:__mix_strip]
+      osc "/hub/hit", name.to_s, (opts[:amp] || 1).to_f if name
+      super(*args, **opts, &blk)
+    end
+  end
+end
+singleton_class.prepend(MixHits) unless singleton_class.include?(MixHits)
+
+def mix(song)
+  $__mix_order = 0
+  osc_send *$__mix_hub, "/hub/song", song.to_s
+  __mix_listen
+end
+
+def strip(name, &body)
+  name = name.to_sym
+  osc_send *$__mix_hub, "/hub/register", name.to_s, $__mix_order
+  $__mix_order += 1
+  __mix_listen
+  live_loop name do
+    use_osc *$__mix_hub
+    Thread.current[:__mix_strip] = name
+    st = $__mix_strips[name] || __mix_strip_defaults
+    m = $__mix_master
+    specs = [[:m_level, :level, { amp: m[:volume] }],
+             [:cue, :sound_out_stereo, { output: 3, amp: __mix_cue_amp }]]
+    MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
+    specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
+    specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
+    ($__mix_fx[name] || []).each_with_index do |f, i|
+      specs << [:"fx#{i}", f["name"].to_sym, f["params"].transform_keys(&:to_sym)]
+    end
+    nodes = {}
+    $__mix_nodes[name] = nodes
+    __mix_nest(specs, nodes, &body)
+  end
+end
+
+# Control loops: started (or kept) by every mix/strip call, so they survive Stop.
+def __mix_listen
+  live_loop :__mix_in_strip do
+    use_real_time
+    name, on, vol, *eq = sync "/osc*/mix/strip"
+    st = { on: on == 1, volume: vol, eq: eq.each_slice(2).to_a }
+    $__mix_strips[name.to_sym] = st
+    n = $__mix_nodes[name.to_sym]
+    if n
+      control n[:s_level], amp: st[:on] ? st[:volume] : 0
+      control n[:s_eq], **__mix_strip_eq_opts(st)
+    end
+  end
+
+  live_loop :__mix_in_master do
+    use_real_time
+    vol, low, mid, high, cue, cue_level = sync "/osc*/mix/master"
+    m = $__mix_master
+    m[:volume] = vol if vol >= 0      # -1: hub doesn't know the fader yet, keep ours
+    m.merge!(low: low, mid: mid, high: high, cue: cue == 1, cue_level: cue_level)
+    eq = __mix_master_eq_opts
+    $__mix_nodes.each_value do |n|
+      control n[:m_level], amp: m[:volume] if n[:m_level]
+      control n[:cue], amp: __mix_cue_amp if n[:cue]
+      MIX_MASTER_EQ_NODES.times { |i| control n[:"m_eq#{i}"], **eq if n[:"m_eq#{i}"] }
+    end
+  end
+
+  live_loop :__mix_in_fx do
+    use_real_time
+    name, chain = sync "/osc*/mix/fx"
+    require "json"
+    $__mix_fx[name.to_sym] = JSON.parse(chain)   # rebuilt at the strip's next pass
+  end
+end
