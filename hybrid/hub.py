@@ -16,6 +16,7 @@ CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
+HIT_OFFSET_BEATS = 0.13   # measured: Sonic Pi hits arrive this early vs the Link grid (spike 4)
 
 
 class Hub(QObject):
@@ -30,10 +31,11 @@ class Hub(QObject):
     _midi_in = Signal(object)           # marshal MIDI and OSC threads onto the Qt thread
     _osc_in = Signal(str, list)
 
-    def __init__(self, state, send, mixes_root=Path("mixes"), link=None, osc_port=HUB_PORT):
+    def __init__(self, state, send, mixes_root=Path("mixes"), link=None, osc_port=HUB_PORT, flush=None):
         super().__init__()
         self.state = state
         self.send = send
+        self.flush = flush       # sender flush (rate-limited OSC), called every tick
         self.mixes_root = Path(mixes_root)
         self.link = link
         self.osc_port = osc_port
@@ -105,7 +107,7 @@ class Hub(QObject):
             level = amp * (s.volume if s.on else 0) * gain
             self._levels[name] = max(self._levels.get(name, 0), level)
             if self.link:
-                beat = self.link.read().beat
+                beat = self.link.read().beat + HIT_OFFSET_BEATS
                 self.strip_hit.emit(name, beat % 4 + 1)
 
     def screen_edit(self, fn, soft_keys=(), touches_master=False):
@@ -130,6 +132,8 @@ class Hub(QObject):
     # ---- periodic --------------------------------------------------------
 
     def tick(self):
+        if self.flush:
+            self.flush()
         if self.link:
             self.clock.emit(self.link.read())
         master = sum(self._levels.values()) * self.state.master.volume

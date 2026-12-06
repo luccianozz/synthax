@@ -8,6 +8,7 @@ Sonic Pi -> hub (port 4561):
   /hub/song [song], /hub/register [name, order], /hub/hit [name, amp]
 """
 import json
+import time
 
 SONIC_PI_PORT = 4560
 HUB_PORT = 4561
@@ -24,3 +25,41 @@ def fx_msg(s):
 
 def master_msg(m):
     return "/mix/master", [m.volume, m.low_db, m.mid_db, m.high_db, int(m.cue), m.cue_level]
+
+
+class CoalescingSender:
+    """At most one message per control every `interval` seconds; the newest value wins.
+
+    Sonic Pi handles about one OSC message per loop pass, so one message per MIDI
+    step from a fast knob backs up and the sound lags further and further behind.
+    """
+
+    def __init__(self, send, interval=0.05, clock=None):
+        self._send = send
+        self.interval = interval
+        self.clock = clock or time.monotonic
+        self._last = {}
+        self._held = {}
+
+    @staticmethod
+    def _key(addr, args):
+        return (addr, args[0]) if addr in ("/mix/strip", "/mix/fx") else (addr,)
+
+    def send(self, addr, args):
+        key = self._key(addr, args)
+        if self.clock() - self._last.get(key, float("-inf")) >= self.interval:
+            self._held.pop(key, None)
+            self._emit(key, addr, args)
+        else:
+            self._held[key] = (addr, args)
+
+    def flush(self):
+        now = self.clock()
+        for key, (addr, args) in list(self._held.items()):
+            if now - self._last[key] >= self.interval:
+                del self._held[key]
+                self._emit(key, addr, args)
+
+    def _emit(self, key, addr, args):
+        self._last[key] = self.clock()
+        self._send(addr, args)

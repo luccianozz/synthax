@@ -14,7 +14,7 @@
 # running effect nodes at once. Without the hub everything plays at defaults,
 # with the master at full volume so strips are audible on their own.
 
-$__mix_hub = ["localhost", 4561]
+$__mix_hub = ["127.0.0.1", 4561]   # IPv4: "localhost" may resolve to ::1, where the hub is not listening
 $__mix_order = 0
 $__mix_master ||= { volume: 1.0, low: 0.0, mid: 0.0, high: 0.0, cue: false, cue_level: 0.8 }
 $__mix_strips ||= {}

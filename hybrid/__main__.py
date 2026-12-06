@@ -6,15 +6,15 @@ from pythonosc.udp_client import SimpleUDPClient
 
 from hybrid.hub import Hub
 from hybrid.link_clock import LinkClock
-from hybrid.osc_proto import SONIC_PI_PORT
+from hybrid.osc_proto import SONIC_PI_PORT, CoalescingSender
 from hybrid.state import MixerState
 from hybrid.ui.window import MainWindow
 
 
 def main():
     app = QApplication(sys.argv)
-    sonic_pi = SimpleUDPClient("127.0.0.1", SONIC_PI_PORT)
-    hub = Hub(MixerState(), send=sonic_pi.send_message, link=LinkClock())
+    sonic_pi = CoalescingSender(SimpleUDPClient("127.0.0.1", SONIC_PI_PORT).send_message)
+    hub = Hub(MixerState(), send=sonic_pi.send, link=LinkClock(), flush=sonic_pi.flush)
     window = MainWindow(hub)
     hub.start()
     window.show()

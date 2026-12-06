@@ -30,3 +30,28 @@ def test_fx_msg_is_json():
 def test_link_snapshot_bar_math():
     snap = LinkSnapshot(bpm=126, beat=69.5, peers=1)
     assert (snap.bar, snap.beat_in_bar) == (17, 2)
+
+
+def test_coalescing_sender_limits_rate_per_control():
+    from hybrid.osc_proto import CoalescingSender
+    out, now = [], [0.0]
+    s = CoalescingSender(lambda a, b: out.append((a, b)), interval=0.05, clock=lambda: now[0])
+    s.send("/mix/master", [0.1])
+    s.send("/mix/master", [0.2])                 # too soon: held
+    s.send("/mix/master", [0.3])                 # replaces the held one
+    s.send("/mix/strip", ["kick", 1])            # other control: goes now
+    assert out == [("/mix/master", [0.1]), ("/mix/strip", ["kick", 1])]
+    now[0] = 0.06
+    s.flush()
+    assert out[-1] == ("/mix/master", [0.3]) and len(out) == 3
+    s.flush()
+    assert len(out) == 3                         # nothing left
+
+
+def test_coalescing_sender_keys_strips_by_name():
+    from hybrid.osc_proto import CoalescingSender
+    out = []
+    s = CoalescingSender(lambda a, b: out.append((a, b)), interval=10, clock=lambda: 0.0)
+    s.send("/mix/strip", ["kick", 1])
+    s.send("/mix/strip", ["sub", 1])
+    assert len(out) == 2

@@ -100,3 +100,28 @@ def test_controller_unplugged_mid_set(monkeypatch, hub):
 def test_screen_master_edit_without_takeover_sends_master(hub, sent):
     hub.screen_edit(lambda s: setattr(s.master, "cue_level", 0.5), touches_master=True)
     assert sent[-1] == ("/mix/master", [-1, 0, 0, 0, 0, 0.5])
+
+
+def test_hit_timing_offset_applied(qapp, sent, tmp_path):
+    from hybrid.hub import HIT_OFFSET_BEATS, Hub
+    from hybrid.link_clock import LinkSnapshot
+    from hybrid.state import MixerState
+
+    class FakeLink:
+        def read(self):
+            return LinkSnapshot(126, 8 - HIT_OFFSET_BEATS, 2)    # hit arrives early
+    h = Hub(MixerState(), send=lambda a, b: None, mixes_root=tmp_path, link=FakeLink(), osc_port=0)
+    got = []
+    h.strip_hit.connect(lambda n, b: got.append(b))
+    h.handle_osc("/hub/register", ["kick", 0])
+    h.handle_osc("/hub/hit", ["kick", 1.0])
+    assert abs(got[-1] - 1.0) < 1e-9                             # beat 1 of the bar
+
+
+def test_tick_flushes_sender(qapp, tmp_path):
+    from hybrid.hub import Hub
+    from hybrid.state import MixerState
+    flushed = []
+    h = Hub(MixerState(), send=lambda a, b: None, mixes_root=tmp_path, flush=lambda: flushed.append(1), osc_port=0)
+    h.tick()
+    assert flushed == [1]

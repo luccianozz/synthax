@@ -29,9 +29,9 @@ singleton_class.prepend(SpikeHits) unless singleton_class.include?(SpikeHits)
 
 def spike_strip(name, &body)
   live_loop name do
-    use_osc "localhost", 4561
+    use_osc "127.0.0.1", 4561
     Thread.current[:spike_strip] = name
-    with_fx :eq, mid: (get(:"#{name}_mid") || 0), mid_note: 84 do |fx|
+    with_fx :eq, high_shelf: (get(:"#{name}_mid") || 0), high_shelf_note: 96 do |fx|
       set :"#{name}_eq_node", fx
       body.call
     end
@@ -43,5 +43,5 @@ live_loop :spike_eq_in do
   n, g = sync "/osc*/mix/test"
   set :"#{n}_mid", g
   node = get(:"#{n}_eq_node")
-  control node, mid: g if node
+  control node, high_shelf: g if node
 end
