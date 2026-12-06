@@ -25,7 +25,7 @@ class StripScroll(QScrollArea):
     """Scrolls the strips sideways instead of forcing the window to show them all."""
 
     def minimumSizeHint(self):
-        return QSize(320, 260)
+        return QSize(260, 260)
 
 
 class TopBar(QWidget):
