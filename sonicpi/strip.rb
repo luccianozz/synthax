@@ -183,6 +183,7 @@ module MixHits
   end
 
   def with_fx(fx, *args, &blk)
+    raise "with_fx block must only accept 0 or 1 args" if blk && ![0, 1].include?(blk.arity)   # as Sonic Pi says
     internal = Thread.current[:__mix_internal]
     strip = __mix_strip_name
     super(fx, *args) do |node|
@@ -196,7 +197,8 @@ module MixHits
       rescue StandardError
         nil
       end
-      blk ? blk.call(node) : nil
+      next nil unless blk
+      blk.arity == 0 ? blk.call : blk.call(node)     # a lambda with no args must not get the node
     end
   end
 
@@ -236,18 +238,33 @@ module MixHits
     super(name, *args, **opts, &blk)
   end
 
-  def tick(*args, **opts)
-    r = super(*args, **opts)
+end
+singleton_class.prepend(MixHits) unless singleton_class.include?(MixHits)
+
+# Every tick (plain `tick :bar`, `ring.tick`, `[...].tick`) goes through Sonic Pi's
+# thread-local counter, so the Inspector hooks that one place. The hook runs with the
+# counter as self, where the library's methods are not visible: it reports through a
+# lambda that closes over the library's context.
+$__mix_tick_report = lambda do |key, value|
+  __mix_report([__mix_strip_name, "tick", key], "/hub/tick", __mix_strip_name, key, value)
+end
+
+module MixTickHook
+  def tick(k = :___sonic_pi_default_tick_key___, *args)
+    r = super
     begin
-      key = args.first.is_a?(Symbol) ? args.first : :default
-      __mix_report([__mix_strip_name, "tick", key.to_s], "/hub/tick", __mix_strip_name, key.to_s, r) if r.is_a?(Integer)
+      $__mix_tick_report.call(k == :___sonic_pi_default_tick_key___ ? "default" : k.to_s, r) if r.is_a?(Integer)
     rescue StandardError
       nil
     end
     r
   end
 end
-singleton_class.prepend(MixHits) unless singleton_class.include?(MixHits)
+
+if defined?(SonicPi::Core::ThreadLocalCounter)
+  c = SonicPi::Core::ThreadLocalCounter.singleton_class
+  c.prepend(MixTickHook) unless c.include?(MixTickHook)
+end
 
 # Not called `mix`: buffers commonly `define :mix` themselves, and a Sonic Pi
 # define replaces any method of the same name for every buffer until restart.
@@ -256,7 +273,9 @@ def song(name)
   $__mix_song = name.to_s
   $__mix_names = []
   $__mix_last_sent.clear          # the hub clears its strips on /hub/song: report unchanged calls again
-  $__mix_start_bar ||= (__mix_link_beat_logical / MIX_BAR_BEATS).floor   # no hub mark yet: bar 1 = this Run's bar
+  # no hub mark: bar 1 = this Run's bar, unless strips are still playing (a re-Run keeps the song going)
+  fresh = !$__mix_hub_start && $__mix_threads.values.none? { |t| t&.alive? }
+  $__mix_start_bar = (__mix_link_beat_logical / MIX_BAR_BEATS).floor if $__mix_start_bar.nil? || fresh
   osc_send *$__mix_hub, "/hub/song", name.to_s
   osc_send *$__mix_hub, "/hub/bar_is", __mix_song_pos        # an unmarked hub adopts our bar 1
   __mix_listen
@@ -269,11 +288,13 @@ MIX_BEAT_EPS = 0.02           # a sleep that lands a hair before the boundary st
 $__mix_blocks ||= {}
 $__mix_start_bar ||= nil      # Link bar index of song bar 1
 
-def __mix_blocks(from, to, blocks)
-  blocks = [[from, to]] if blocks.nil? && from
-  return [] unless blocks.is_a?(Array)
-  ok = blocks.all? { |b| b.is_a?(Array) && b.size == 2 && b[0].is_a?(Integer) && (b[1].nil? || (b[1].is_a?(Integer) && b[1] >= b[0])) }
-  ok ? blocks : []
+def __mix_blocks(from, to, blocks, name = nil)
+  return [] if from.nil? && to.nil? && blocks.nil?
+  given = blocks.nil? ? [[from || 1, to]] : blocks          # to: alone starts at bar 1
+  ok = given.is_a?(Array) && given.all? { |b| b.is_a?(Array) && b.size == 2 && b[0].is_a?(Integer) && (b[1].nil? || (b[1].is_a?(Integer) && b[1] >= b[0])) }
+  return given if ok
+  puts "mixer: blocks ignored for #{name}: #{{ from: from, to: to, blocks: blocks }.compact.inspect} (whole bars, from <= to)"
+  []
 end
 
 def __mix_in_block?(blocks, bar) = blocks.empty? || blocks.any? { |f, t| bar >= f && (t.nil? || bar <= t) }
@@ -283,7 +304,12 @@ def __mix_song_bar(link_beat) = ((link_beat + MIX_BEAT_EPS) / MIX_BAR_BEATS).flo
 # Positions in bars (fractional) travel between hub and Sonic Pi: the latency between the
 # two readings cancels, so a whole bar is never off by one.
 def __mix_song_pos = __mix_link_beat_now / MIX_BAR_BEATS - ($__mix_start_bar || 0) + 1
-def __mix_apply_start(pos) = $__mix_start_bar = (__mix_link_beat_now / MIX_BAR_BEATS - pos.to_f + 1).round
+$__mix_hub_start ||= false    # a hub mark arrived: the hub owns bar 1 from now on
+
+def __mix_apply_start(pos)
+  $__mix_hub_start = true
+  $__mix_start_bar = (__mix_link_beat_now / MIX_BAR_BEATS - pos.to_f + 1).round
+end
 
 # Sleep to the next bar boundary from logical time, in Link beats (follows tempo changes).
 # Never `link`: it targets the boundary 0.5 s after *real* time and can skip a bar.
@@ -294,7 +320,7 @@ end
 
 def strip(name, from: nil, to: nil, blocks: nil, &body)
   name = name.to_sym
-  $__mix_blocks[name] = __mix_blocks(from, to, blocks)
+  $__mix_blocks[name] = __mix_blocks(from, to, blocks, name)
   osc_send *$__mix_hub, "/hub/register", name.to_s, $__mix_order, JSON.generate($__mix_blocks[name])
   $__mix_names << name.to_s unless $__mix_names.include?(name.to_s)
   $__mix_order += 1
@@ -333,6 +359,10 @@ MIX_AUDIO_TOML = File.expand_path("~/.sonic-pi/config/v5-audio-settings.toml")
 
 def __mix_loop_out_for(sound_card_name) = MIX_LOOP_OUTS[sound_card_name.to_s]
 
+# Headphones are outputs 3-4 on the DDJ-400; the laptop aggregate has none there (3-4 is
+# BlackHole 1-2, deck 1's loopback pair), so no cue node.
+def __mix_cue_out = $__mix_loop_out == MIX_LOOP_OUTS["Sonic Pi Laptop"] ? nil : 3
+
 def __mix_loop_out_from(toml)
   __mix_loop_out_for(File.read(toml)[/^sound_card_name\s*=\s*"([^"]*)"/, 1])
 rescue StandardError
@@ -347,8 +377,8 @@ def __mix_base_specs(name)
   st = $__mix_strips[name] || __mix_strip_defaults
   specs = []
   specs << [:loop_out, :sound_out_stereo, { output: $__mix_loop_out, pre_mix: 1 }] if $__mix_loop_out
-  specs.concat [[:m_level, :level, { amp: __mix_master_amp }],
-           [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
+  specs << [:m_level, :level, { amp: __mix_master_amp }]
+  specs << [:cue, :sound_out_stereo, { output: __mix_cue_out, pre_mix: __mix_cue_amp }] if __mix_cue_out
   MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
   specs.concat(__mix_master_fx_opts)
   specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]

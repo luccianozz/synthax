@@ -167,7 +167,12 @@ def __mix_now = $now                        # the library's clock, replaced for 
 $osc_default = []                            # `osc` without use_osc goes to Sonic Pi itself, never the hub
 def osc(path, *args) = $osc_default << [path, *args]
 $ticks = Hash.new(0)
-def tick(*args) = ($ticks[args.first || :default] += 1)
+# M13: ticks are reported by a hook on Sonic Pi's counter (rings, arrays and plain tick all land there)
+module TickCounter
+  def self.tick(k = :___sonic_pi_default_tick_key___, *args) = ($ticks[k] += 1)
+end
+TickCounter.singleton_class.prepend(MixTickHook) if defined?(MixTickHook)
+def tick(*args) = TickCounter.tick(*args)
 $set_store = {}
 def set(k, v) = $set_store[k] = v
 def synth(name, *args) = FakeNode.new(name)
@@ -356,3 +361,49 @@ Dir.mktmpdir do |d|
   raise "missing toml: no copy" unless __mix_loop_out_from(File.join(d, "nope.toml")).nil?
 end
 puts "m12 review ok"
+
+# ===== M13 deferred minors =====
+$puts = []
+def puts(*a) = ($puts.concat(a.map(&:to_s)); nil)
+# item 2: to: without from: starts at bar 1; rejected options are logged
+raise "to without from" unless __mix_blocks(nil, 16, nil) == [[1, 16]]
+$puts.clear
+raise "bad from logged" unless __mix_blocks("17", nil, nil, :hat) == [] && $puts.any? { |l| l.include?("mixer: blocks ignored for hat") }
+$puts.clear; __mix_blocks(nil, nil, nil, :kick)
+raise "no blocks: no log" unless $puts.empty?
+# item 3: without a hub mark, a Run with no strip loop alive restarts at bar 1; a re-Run while playing keeps it
+$__mix_hub_start = false; $__mix_threads.clear; $__mix_start_bar = 3; $link_beat = 80.0
+song(:b)
+raise "run after stop resets: #{$__mix_start_bar}" unless $__mix_start_bar == 20
+$__mix_threads[:kick] = Thread.current; $link_beat = 120.0
+song(:b)
+raise "re-run while playing keeps" unless $__mix_start_bar == 20
+$__mix_threads.clear; __mix_apply_start(1.0); $link_beat = 200.0     # hub marked: start 30, hub is the authority
+song(:b)
+raise "hub mark survives stop: #{$__mix_start_bar}" unless $__mix_hub_start && $__mix_start_bar == 30
+# item 6: no headphone cue node on the laptop aggregate
+$__mix_loop_out = 5
+raise "laptop: no cue node" if __mix_base_specs(:kick).any? { |k, _, _| k == :cue }
+$__mix_loop_out = 7
+raise "ddj: cue on 3" unless __mix_base_specs(:kick).any? { |k, _, o| k == :cue && o[:output] == 3 }
+$__mix_loop_out = nil
+raise "no aggregate: cue on 3" unless __mix_base_specs(:kick).any? { |k, _, o| k == :cue && o[:output] == 3 }
+# item 10: the counter hook reports ring/array/plain ticks by name, never raises
+module FakeCounter; def self.tick(k = :___sonic_pi_default_tick_key___, *args) = 4; end
+FakeCounter.singleton_class.prepend(MixTickHook)
+Thread.current[:__mix_strip] = :hat; $sent.clear; $now += 10
+raise "counter value passes through" unless FakeCounter.tick(:bar) == 4 && FakeCounter.tick == 4
+ticks = $sent.select { |m| m[0] == "/hub/tick" }
+raise "tick rows: #{ticks.inspect}" unless ticks == [["/hub/tick", "hat", "bar", 4], ["/hub/tick", "hat", "default", 4]]
+saved = $__mix_tick_report; $__mix_tick_report = ->(*) { raise "boom" }; $now += 10
+raise "tick hook never raises" unless FakeCounter.tick("a", step: 2) == 4
+$__mix_tick_report = saved
+Thread.current[:__mix_strip] = nil
+# item 11: the user's fx block is called the way Sonic Pi calls it
+got = []
+with_fx(:reverb, &->() { got << :zero })
+with_fx(:reverb) { |n| got << n.class }
+raise "fx block arity: #{got.inspect}" unless got == [:zero, FakeNode]
+raise "two-arg block rejected" unless (with_fx(:reverb) { |a, b| } rescue $!.message).to_s.include?("0 or 1 args")
+Object.send(:remove_method, :puts)
+puts "m13 ok"
