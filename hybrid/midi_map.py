@@ -44,6 +44,8 @@ class MidiDecoder:
         self.fx_ch2 = True  # CH SELECT on 2 (assumed when the switch is silent)
 
     def feed(self, msg):
+        if not hasattr(msg, "channel"):      # sysex, clock, active sensing: nothing for us
+            return None
         ch = msg.channel + 1
         if msg.type in ("note_on", "note_off"):
             return self._note(ch, msg.note, msg.velocity if msg.type == "note_on" else 0)

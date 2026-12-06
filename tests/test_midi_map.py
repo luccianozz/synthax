@@ -134,3 +134,9 @@ def test_long_press_never_saves():                      # the user's normal taps
     d = MidiDecoder()
     d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[1], v=127))
     assert d.feed(note_on(ch=SCENE_CH, n=SCENE_NOTES[1], v=0)) is None
+
+
+def test_system_messages_without_channel_are_ignored():
+    d = MidiDecoder()
+    assert d.feed(mido.Message("sysex", data=[0x7e, 0x7f])) is None
+    assert d.feed(mido.Message("clock")) is None
