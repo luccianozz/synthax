@@ -35,7 +35,7 @@ Run), and a block starts **exactly on the bar**.
 
 ## Anti-goals
 
-- Anything per beat over OSC: one bar cue per bar is the budget.
+- Anything per beat or per bar over OSC: the hub sends the mark, nothing periodic.
 - A strip that is inside its block getting later or jittery because of the check.
 - A waiting strip burning CPU (polling with short sleeps): it must block on a cue.
 - A strip's loop dying because a block check raised (guard everything).
@@ -44,57 +44,52 @@ Run), and a block starts **exactly on the bar**.
 
 ```
 Hub (Qt thread)                                   Sonic Pi (strip.rb)
-Link bar b  ──▶ song_bar = b - start_bar + 1
-   Scheduler fires at Link's time for the bar,
-   early by the measured lead (spike 1)   ──OSC──▶  /mix/bar n  → $__mix_bar = n; cue :__mix_bar
-"Phrase start" / controller button ──▶ start_bar = current bar (next cue carries it)
+"Phrase start" / controller / first /hub/song
+   start_bar = nearest Link bar; song_bar = link_bar - start_bar + 1
+   ──OSC──▶ /mix/start n   ("the nearest bar boundary now is song bar n")
+                                                   __mix_in_start: $__mix_start_bar = round(link beat now / 4) - n + 1
                                                    strip wrapper, each pass:
                                                      no blocks           → body (as today)
-                                                     bar inside a block  → body
-                                                     outside             → sync :__mix_bar, re-check
+                                                     bar(logical time) inside a block → body
+                                                     outside             → with_bpm :link { sleep to next bar }, re-check
 /hub/register name order blocks_json ◀──OSC──  strip :hat, from:, to:, blocks:
+/hub/bar_is n (on hello)             ◀──OSC──  song bar at real now, so a restarted hub adopts the mark
 Window: TimelineWidget (rows = strip order, blocks, playhead), top bar "bar 29"
 ```
 
-- **Bar cue timing.** The hub schedules the next bar cue after each one fires (key
-  `"bar"` in the existing `Scheduler`), early by a measured lead. The pads' lead
-  (`HIT_OFFSET_BEATS`) was measured for `use_real_time` control loops; a strip's body
-  plays through Sonic Pi's scheduler (`sched_ahead_time`, 0.5 s by default), so the
-  lead for bar cues is different and must be **measured in a spike** (spike 1 below),
-  then stored as a constant next to `HIT_OFFSET_BEATS`. Without Link peers the hub sends
-  no bar cues (it cannot place them) and Sonic Pi counts for itself.
-- **Sonic Pi's bar clock.** A `__mix_bar_clock` loop (started by `song`, survives Stop
-  like the control loops) sleeps one bar at a time: if a hub cue arrived during the last
-  bar it does nothing, otherwise it advances `$__mix_bar` itself and fires
-  `cue :__mix_bar`. So with the hub the bars are the hub's, alone they count from Run.
-  `song` resets `$__mix_bar` to 1 only when no hub bar is known.
-- **Strip wrapper.** `strip` stores the blocks in `$__mix_blocks[name]` (empty = always).
-  Each pass: if the pass's bar is inside a block, run the body; else `sync :__mix_bar`
-  and check again. The check is a few integer compares inside `__mix_guard`; a strip
-  with no blocks skips it entirely.
-- **Which bar a pass is in** (*Claude's call*): a running strip lives in logical time,
-  `sched_ahead_time` ahead of the sound, while the cue loop sets `$__mix_bar` in real
-  time; reading the global mid-run could be a bar off at a block's end. So the strip
-  derives its bar from its own logical time: when it wakes on a cue it takes
-  `$__mix_bar` and notes its logical time (`vt`); on later passes
-  `bar = bar_at_cue + ((vt - vt_at_cue) / 4).floor`. Block exits are then exact at pass
-  boundaries whatever the lead or the song's `use_sched_ahead_time` (which the wrapper
-  respects, never pins). The global is only read when waking.
+- **Spike 0 result (2026-12-06).** Sonic Pi 5 reads Link itself: `link` wakes on the shared
+  bar boundary (its OSC lands 10-40 ms before the hub's boundary, sound is scheduled on it
+  exactly), and `@link_api.link_get_beat_at_clock_time(t)` gives the Link beat at any wall
+  time. So the hub sends **no per-bar cues** and measures no lead; spike 1 is dropped.
+  What Link does not share is absolute beat numbers (each peer counts its own), so the hub
+  tells Sonic Pi once which bar is bar 1.
+- **Which bar a pass is in.** A running strip lives in logical time (`sched_ahead_time`
+  ahead of the sound). The wrapper maps its logical time to the Link beat
+  (`link_get_beat_at_clock_time(logical time + sched_ahead_time)`, a 0.02-beat tolerance
+  for boundary rounding) and `song_bar = floor(beat / 4) - $__mix_start_bar + 1`. Block
+  exits are exact at pass boundaries whatever the song's `use_sched_ahead_time`.
+- **Waiting.** Outside its blocks the strip sleeps to the next bar boundary from its
+  logical time, inside `with_bpm :link` so the sleep is in Link beats and follows tempo
+  changes, then re-checks (one wake per bar, no polling). It never calls `link`: `link`
+  targets the next boundary at least 0.5 s after *real* time, which from a pass boundary
+  can skip a bar. A waiting strip re-checks every bar, so moving the mark takes effect on
+  the next bar.
+- **The mark.** The hub keeps `start_bar = None` until marked. Marking takes the nearest
+  bar boundary and sends `/mix/start n` with `n` = that boundary's song bar; Sonic Pi
+  rounds its own real-time Link beat to the nearest bar the same way, so arrival jitter
+  cannot change which bar is meant. If a song registers (`/hub/song`) while unmarked, the
+  hub marks the bar the Run landed in; every `/hub/song` while marked re-sends
+  `/mix/start`, so re-Run keeps the arrangement. Without Link peers the hub neither marks
+  nor sends. The mark is session-only; on `/mix/hello` Sonic Pi answers `/hub/bar_is n`
+  (its song bar at real now) and a restarted hub adopts `start_bar` from it.
+- **Without the hub.** `song` sets `$__mix_start_bar` to the Link bar of its own logical
+  time when no `/mix/start` has arrived, so bars count from the Run. Sonic Pi's Link runs
+  alone too (its own tempo), so the same code works with no peers.
 - **Register.** `/hub/register name order blocks_json` (JSON list of `[from, to]`,
-  `to` may be `null`); the hub keeps blocks per strip in `MixerState` for the
-  timeline, never in the mix file (they come from the code each Run).
-- **The mark.** The hub keeps `start_bar = None` until marked. Marking takes the
-  nearest bar boundary (a press just before beat 1 means that bar, not the one ending).
-  If a song registers (`/hub/song`) while unmarked, the hub marks the bar the Run
-  landed in, so with the hub and no mark bars still count from the first Run (the
-  fallback the user accepted); pressing "Phrase start" later moves bar 1. The mark is
-  session-only (not in the mix file); on `/mix/hello` Sonic Pi answers with its current
-  bar (`/hub/bar_is n`) and a restarted hub derives `start_bar` from it, so the window
-  and the strips agree after a hub restart. *Claude's calls.*
-- **Song bar.** `song_bar = link_bar - start_bar + 1`, 1-based: `from: 17` means the
-  17th bar after the mark, the start of the second 16-bar phrase. `to` is inclusive
-  (`from: 17, to: 64` plays 48 bars). *Claude's call*: 1-based inclusive reads like
-  "bars 17 to 64" and matches the phrase counter ("bar 3 / 16").
+  `to` may be `null`); the hub keeps blocks per strip for the timeline, never in the mix
+  file (they come from the code each Run).
+- **Song bar.** 1-based, `to` inclusive (`from: 17, to: 64` plays 48 bars). *Claude's call*:
+  reads like "bars 17 to 64" and matches the phrase counter ("bar 3 / 16").
 - **Marking the start from the controller.** A deck-2 button the hub does not use yet,
   captured from the DDJ-400 as in M6/M8 (*builder's choice, verified with the user*;
   candidates: SHIFT + CUE on deck 2, or deck 2 PLAY while deck 2 stays empty).
@@ -120,7 +115,7 @@ Top bar: "bar 29" next to the phrase counter; "—" before any mark and without 
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A** | **Sonic Pi enforces blocks; the hub sends one timed cue per bar** | Starts on beat 1 with the pattern at its start; uses the proven hit timing path; works alone with its own count. **Picked.** |
+| **A** | **Sonic Pi enforces blocks on its own Link read; the hub sends the song-start mark once** | Starts on beat 1 with the pattern at its start; no hub timing path at all; works alone with its own count. **Picked** (originally with per-bar hub cues; spike 0 removed them). |
 | B | Hub mutes/unmutes strips on schedule (Scheduler + existing mute) | No Sonic Pi change, but the loop runs underneath: a 2-bar pattern can come in mid-pattern; nothing works without the hub. |
 | C | Sonic Pi counts bars from Run, no hub involvement | Self-contained, but bar 17 cannot line up with the Rekordbox track and re-Run resets the song. Ruled out by the song-start choice. |
 
@@ -136,26 +131,19 @@ Top bar: "bar 29" next to the phrase counter; "—" before any mark and without 
 
 ## Spikes first
 
-0. **Can Sonic Pi read the Link beat itself?** Check 3 found `link_sync` blocks with
-   Rekordbox, which is why the hub sends bar cues; if Sonic Pi 5 exposes a
-   non-blocking Link beat/phase read, strips can align on it directly (the hub cue then
-   carries only the bar number, the lead constant and spike 1 disappear). Ten minutes
-   to try before spending spike 1.
-1. **Bar-cue lead** (throwaway, `spike/`): hub-side script sends `/mix/bar` at Link's
-   bar time with a candidate lead; a strip with `from: 2` plays a click on its first
-   pass; record BlackHole (as in M9) and measure the click against the Rekordbox beat;
-   adjust until within the pads' accuracy. Result becomes the constant.
-2. **Cue latency inside Sonic Pi**: confirm `sync :__mix_bar` fired from an OSC control
-   loop (`use_real_time`) wakes a normal live_loop within a few ms, and what logical
-   time the woken thread gets (affects whether the body's first `sleep` lands right).
+0. **Can Sonic Pi read the Link beat itself?** Done 2026-12-06: yes (README results,
+   `spike/m11_link_beat.py`). Spikes 1 and 2 (bar-cue lead, cue latency) are moot: no cues.
+1. **Logical-time bar read** (live, inside Task 2): confirm a strip's
+   `link_get_beat_at_clock_time(logical time + sched_ahead)` lands on an integer bar after
+   `sleep` to the boundary, and that `with_bpm :link { sleep }` follows a tempo change.
 
 ## Left to the builder
 
 - Exact OSC field shapes, the bar clock loop's "did a cue arrive" test, the timeline
   widget's drawing details, which deck-2 button marks the start.
-- Tests: Ruby checks (`strip_check.rb`) for the block check, waiting/resuming on the
-  cue, the standalone bar count, blocks in register; hub tests for the bar scheduler,
-  song bar maths and register parsing; offscreen tests for the timeline and top bar;
+- Tests: Ruby checks (`strip_check.rb`) for the block check, waiting to the next bar,
+  the start mark, blocks in register; hub tests for the mark, `/mix/start`, song bar
+  maths and register parsing; offscreen tests for the timeline and top bar;
   end-to-end with the demo: `strip :hat, from: 3` after marking the start, hat enters
   on beat 1 of bar 3 (recording as in M9), re-Run keeps the arrangement, Stop + Run
   still works, a song without blocks plays as before.
