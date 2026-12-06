@@ -282,7 +282,7 @@ puts "m10 review fixes ok"
 # ===== M11 blocks =====
 def __mix_listen = nil                       # the M-2 check above made it raise
 $slept = []
-def sleep(x) = ($slept << x.round(6); $link_beat = ($link_beat + x).round(6))
+def sleep(x) = ($slept << x.round(6); $link_beat = ($link_beat + x).round(6); $on_sleep&.call)
 def with_bpm(_b) = yield
 $body_runs = 0
 raise "no blocks = always" unless __mix_in_block?([], 999)
@@ -299,9 +299,12 @@ $link_beat = 47.8; __mix_apply_start(5)             # nearest boundary = beat 48
 raise "start from hub: #{$__mix_start_bar}" unless $__mix_start_bar == 8
 $link_beat = 48.9; __mix_apply_start(5)
 raise "start rounds nearest" unless $__mix_start_bar == 8
-# song sets the start from its own bar only when none is known
-$__mix_start_bar = nil; $link_beat = 50.0; song(:b)
+$link_beat = 49.9; __mix_apply_start(5.35)          # review I3: the hub sends its position in bars; late by 0.1 beat
+raise "fractional start: #{$__mix_start_bar}" unless $__mix_start_bar == 8
+# song sets the start from its own bar only when none is known, and tells the hub where it is
+$__mix_start_bar = nil; $link_beat = 50.0; $sent.clear; song(:b)
 raise "song sets start when none known" unless $__mix_start_bar == 12
+raise "song reports its position: #{$sent.inspect}" unless $sent[0] == ["/hub/song", "b"] && $sent[1] == ["/hub/bar_is", 1.5]
 $__mix_start_bar = 8; song(:b)
 raise "song keeps a known start" unless $__mix_start_bar == 8
 # register carries the blocks
@@ -321,7 +324,12 @@ raise "full bars from a boundary: #{$slept.inspect}" unless $slept == [4.0, 4.0]
 $link_beat = 52.0; $slept.clear; $body_runs = 0
 strip(:hat4, from: 3, to: 4) { $body_runs += 1 }     # song bar 4, inside: no sleep
 raise "inside: no wait" unless $slept.empty? && $body_runs == 1
-# hello reports the song bar at real now
+# review I2: a re-Run that changes the blocks reaches a strip already waiting
+$__mix_start_bar = 10; $link_beat = 56.0; $slept.clear; $body_runs = 0
+$on_sleep = -> { $__mix_blocks[:hat5] = [[6, nil]]; $on_sleep = nil }    # the re-Run lands during the first wait (song bar 5 now)
+strip(:hat5, from: 40) { $body_runs += 1 }
+raise "new blocks seen mid-wait: #{$slept.inspect} #{$body_runs}" unless $slept == [4.0] && $body_runs == 1
+# hello reports the song position at real now (bars, fractional)
 $sent.clear; $link_beat = 61.0; __mix_hello
-raise "hello reports bar" unless $sent.include?(["/hub/bar_is", 6])
+raise "hello reports position" unless $sent.include?(["/hub/bar_is", 6.25])
 puts "m11 blocks ok"

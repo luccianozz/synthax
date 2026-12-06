@@ -619,11 +619,42 @@ def test_register_blocks(hub):
     assert hub.blocks == {}
 
 
-def test_first_song_marks_start_and_sends_it(hub_with_link, sent):
+def test_first_song_adopts_sonic_pi_start(hub_with_link, sent):   # review C1: never mark on a /hub/song
     hub, link = hub_with_link
     link.beat = 48.0
     hub.handle_osc("/hub/song", ["b"])
-    assert hub.phrase.start_bar == 12 and ("/mix/start", [1]) in sent
+    assert hub.phrase.start_bar is None and not any(m[0] == "/mix/start" for m in sent)
+    hub.handle_osc("/hub/bar_is", [1.0])                      # Sonic Pi: this Run's bar is bar 1
+    assert hub.phrase.start_bar == 12
+
+
+def test_hello_sequence_does_not_reset_sonic_pi(hub_with_link, sent):   # review C1: restarted hub mid-song
+    hub, link = hub_with_link
+    link.beat = 160.0                                         # bar 40
+    hub.handle_osc("/hub/song", ["b"])
+    hub.handle_osc("/hub/register", ["hat", 0, "[[17, null]]"])
+    hub.handle_osc("/hub/bar_is", [33.0])                     # Sonic Pi is at song bar 33
+    assert not any(m[0] == "/mix/start" for m in sent)
+    assert hub.phrase.start_bar == 8 and hub.phrase.song_bar(40) == 33
+
+
+def test_bar_is_ignored_once_marked(hub_with_link):
+    hub, link = hub_with_link
+    link.beat = 48.0
+    hub.phrase.mark_nearest(40.0)
+    hub.handle_osc("/hub/bar_is", [1.0])                      # Sonic Pi's stale answer must not undo our mark
+    assert hub.phrase.start_bar == 10
+
+
+def test_start_and_bar_is_carry_fractions(hub_with_link, sent):   # review I3: whole bars race on latency
+    hub, link = hub_with_link
+    link.beat = 49.0                                          # bar 12 + 1 beat
+    hub.phrase.mark_nearest(40.0)                             # bar 10 = song bar 1
+    hub.handle_osc("/hub/song", ["b"])
+    assert sent[-1] == ("/mix/start", [3.25])
+    hub.phrase.start_bar = None
+    hub.handle_osc("/hub/bar_is", [4.25])
+    assert hub.phrase.start_bar == 9
 
 
 def test_song_while_marked_resends_start(hub_with_link, sent):

@@ -46,8 +46,8 @@ Run), and a block starts **exactly on the bar**.
 Hub (Qt thread)                                   Sonic Pi (strip.rb)
 "Phrase start" / controller / first /hub/song
    start_bar = nearest Link bar; song_bar = link_bar - start_bar + 1
-   ──OSC──▶ /mix/start n   ("the nearest bar boundary now is song bar n")
-                                                   __mix_in_start: $__mix_start_bar = round(link beat now / 4) - n + 1
+   ──OSC──▶ /mix/start pos  (the hub's song position now, in bars, fractional)
+                                                   __mix_in_start: $__mix_start_bar = round(link beat now / 4 - pos + 1)
                                                    strip wrapper, each pass:
                                                      no blocks           → body (as today)
                                                      bar(logical time) inside a block → body
@@ -69,19 +69,23 @@ Window: TimelineWidget (rows = strip order, blocks, playhead), top bar "bar 29"
   for boundary rounding) and `song_bar = floor(beat / 4) - $__mix_start_bar + 1`. Block
   exits are exact at pass boundaries whatever the song's `use_sched_ahead_time`.
 - **Waiting.** Outside its blocks the strip sleeps to the next bar boundary from its
-  logical time, inside `with_bpm :link` so the sleep is in Link beats and follows tempo
+  logical time (re-reading its blocks each bar, so a re-Run reaches a waiting strip), inside `with_bpm :link` so the sleep is in Link beats and follows tempo
   changes, then re-checks (one wake per bar, no polling). It never calls `link`: `link`
   targets the next boundary at least 0.5 s after *real* time, which from a pass boundary
   can skip a bar. A waiting strip re-checks every bar, so moving the mark takes effect on
   the next bar.
 - **The mark.** The hub keeps `start_bar = None` until marked. Marking takes the nearest
-  bar boundary and sends `/mix/start n` with `n` = that boundary's song bar; Sonic Pi
-  rounds its own real-time Link beat to the nearest bar the same way, so arrival jitter
-  cannot change which bar is meant. If a song registers (`/hub/song`) while unmarked, the
-  hub marks the bar the Run landed in; every `/hub/song` while marked re-sends
-  `/mix/start`, so re-Run keeps the arrangement. Without Link peers the hub neither marks
-  nor sends. The mark is session-only; on `/mix/hello` Sonic Pi answers `/hub/bar_is n`
-  (its song bar at real now) and a restarted hub adopts `start_bar` from it.
+  bar boundary and sends `/mix/start pos`, the hub's song position *in bars, fractional*
+  (1.0 = start of bar 1); Sonic Pi sets `start = round(own position in bars - pos + 1)`,
+  so the latency between the two readings cancels and the bar is never off by one (whole
+  bar numbers would race around the half-bar point). Every `/hub/song` while marked
+  re-sends `/mix/start`, so re-Run keeps the arrangement. The hub never marks on a
+  `/hub/song` (the hello answer sends one too: marking there would reset Sonic Pi mid-song);
+  unmarked, it adopts Sonic Pi's start instead: `song` sends `/hub/bar_is pos` after
+  `/hub/song` (so "the first Run's bar is bar 1" is Sonic Pi's call, both sides agree), and
+  `/mix/hello` is answered with it too, so a restarted hub adopts `start_bar`. Once marked
+  the hub ignores `/hub/bar_is`. Without Link peers the hub neither marks nor sends, and
+  asks Sonic Pi again (`/mix/hello`) when Link joins. The mark is session-only.
 - **Without the hub.** `song` sets `$__mix_start_bar` to the Link bar of its own logical
   time when no `/mix/start` has arrived, so bars count from the Run. Sonic Pi's Link runs
   alone too (its own tempo), so the same code works with no peers.
@@ -108,7 +112,7 @@ drone                                            ██████████�
 ```
 
 Blocks lit while playing, grey outside, a strip without blocks shows a full bar. The
-view scrolls to keep the playhead visible and spans the last block (minimum 32 bars).
+view spans the last block (minimum 32 bars) and scrolls, never zooms out, to keep the playhead visible.
 Top bar: "bar 29" next to the phrase counter; "—" before any mark and without Link.
 
 ## Approaches considered

@@ -21,3 +21,5 @@ def test_unmarked_and_nearest_bar():
     p.adopt(song_bar=5, link_bar=30)
     assert p.start_bar == 26
     assert p.position(30) == (5, 11)   # phrase maths follow the mark
+    p.adopt(song_bar=4.25, link_bar=12.25)    # positions in bars, fractions cancel
+    assert p.start_bar == 9

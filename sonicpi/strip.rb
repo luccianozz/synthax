@@ -258,6 +258,7 @@ def song(name)
   $__mix_last_sent.clear          # the hub clears its strips on /hub/song: report unchanged calls again
   $__mix_start_bar ||= (__mix_link_beat_logical / MIX_BAR_BEATS).floor   # no hub mark yet: bar 1 = this Run's bar
   osc_send *$__mix_hub, "/hub/song", name.to_s
+  osc_send *$__mix_hub, "/hub/bar_is", __mix_song_pos        # an unmarked hub adopts our bar 1
   __mix_listen
 end
 
@@ -279,7 +280,10 @@ def __mix_in_block?(blocks, bar) = blocks.empty? || blocks.any? { |f, t| bar >= 
 def __mix_link_beat_now = @link_api.link_get_now_beat_and_phase[1].to_f
 def __mix_link_beat_logical = @link_api.link_get_beat_at_clock_time(__get_spider_time + __current_sched_ahead_time).to_f
 def __mix_song_bar(link_beat) = ((link_beat + MIX_BEAT_EPS) / MIX_BAR_BEATS).floor - ($__mix_start_bar || 0) + 1
-def __mix_apply_start(n) = $__mix_start_bar = (__mix_link_beat_now / MIX_BAR_BEATS).round - n.to_i + 1
+# Positions in bars (fractional) travel between hub and Sonic Pi: the latency between the
+# two readings cancels, so a whole bar is never off by one.
+def __mix_song_pos = __mix_link_beat_now / MIX_BAR_BEATS - ($__mix_start_bar || 0) + 1
+def __mix_apply_start(pos) = $__mix_start_bar = (__mix_link_beat_now / MIX_BAR_BEATS - pos.to_f + 1).round
 
 # Sleep to the next bar boundary from logical time, in Link beats (follows tempo changes).
 # Never `link`: it targets the boundary 0.5 s after *real* time and can skip a bar.
@@ -299,8 +303,9 @@ def strip(name, from: nil, to: nil, blocks: nil, &body)
     use_osc *$__mix_hub
     Thread.current[:__mix_strip] = name
     $__mix_threads[name] = Thread.current
-    bl = $__mix_blocks[name] || []            # read each pass: a re-Run can change the blocks
-    __mix_guard("block") { __mix_wait_bar until __mix_in_block?(bl, __mix_song_bar(__mix_link_beat_logical)) } unless bl.empty?
+    unless ($__mix_blocks[name] || []).empty?   # read each bar: a re-Run can change the blocks, even mid-wait
+      __mix_guard("block") { __mix_wait_bar until __mix_in_block?($__mix_blocks[name] || [], __mix_song_bar(__mix_link_beat_logical)) }
+    end
     fx_nodes = {}
     $__mix_fx_nodes[name] = fx_nodes          # the user's fx: rebuilt each pass, controllable meanwhile
     __mix_nest(__mix_fx_specs($__mix_fx[name] || []), fx_nodes, &body)
@@ -404,7 +409,7 @@ def __mix_hello
   osc_send *$__mix_hub, "/hub/master_is", m[:volume].to_f, m[:low].to_f, m[:mid].to_f, m[:high].to_f,
            (m[:cue] ? 1 : 0), m[:cue_level].to_f, (m[:xf] || 1.0).to_f,
            (m[:fx_type] || "echo").to_s, (m[:fx_on] ? 1 : 0), (m[:fx_mix] || 0.5).to_f, (m[:fx_beats] || 1.0).to_f
-  osc_send *$__mix_hub, "/hub/bar_is", __mix_song_bar(__mix_link_beat_now) if $__mix_start_bar
+  osc_send *$__mix_hub, "/hub/bar_is", __mix_song_pos if $__mix_start_bar
 end
 
 # Control loops: started (or kept) by every song/strip call, so they survive Stop.

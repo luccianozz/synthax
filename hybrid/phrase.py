@@ -15,9 +15,10 @@ class PhraseCounter:
         """A press just before beat 1 means that bar, not the one ending."""
         self.start_bar = round(beat / BAR_BEATS)
 
-    def adopt(self, song_bar: int, link_bar: int):
-        """Sonic Pi says it is at song bar n while we are at this Link bar (hub restart)."""
-        self.start_bar = link_bar - song_bar + 1
+    def adopt(self, song_bar: float, link_bar: float):
+        """Sonic Pi says it is at this song position while we are at this Link position (hub restart).
+        Positions in bars, fractional: latency between the two readings cancels out."""
+        self.start_bar = round(link_bar - song_bar + 1)
 
     def song_bar(self, bar: int) -> int | None:
         return None if self.start_bar is None else bar - self.start_bar + 1

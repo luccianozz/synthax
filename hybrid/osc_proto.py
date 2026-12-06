@@ -6,10 +6,10 @@ Hub -> Sonic Pi (port 4560):
   /mix/master [volume, low_db, mid_db, high_db, cue, cue_level, xf]
   /mix/fx_master [type, on, mix, beats]
   /mix/hello  []   (Sonic Pi answers with /hub/song, /hub/register..., /hub/master_is, /hub/bar_is)
-  /mix/start  [n]  (the nearest Link bar boundary, now, is song bar n)
+  /mix/start  [pos]  (the hub's song position now, in bars, fractional: 1.0 = start of bar 1)
 Sonic Pi -> hub (port 4561):
   /hub/song [song], /hub/register [name, order, blocks_json], /hub/hit [name, amp]
-  /hub/bar_is [song_bar]  (Sonic Pi's song bar at real now, on hello)
+  /hub/bar_is [pos]  (Sonic Pi's song position at real now, in bars, fractional; on song and hello)
 """
 import json
 import time

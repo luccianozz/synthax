@@ -160,14 +160,11 @@ class Hub(QObject):
             self.inspector.clear_strips()
             self._inspector_dirty = True
             self.blocks = {}
-            if self.phrase.start_bar is None:
-                self.mark_start()                       # unmarked: bar 1 = the bar this Run landed in
-            else:
-                self._send_start()                      # re-Run keeps the arrangement
+            self._send_start()                          # re-Run keeps the arrangement (unmarked: Sonic Pi's /hub/bar_is follows)
         elif addr == "/hub/bar_is":
             snap = self._peers_snap()
-            if snap:
-                self.phrase.adopt(int(args[0]), snap.bar)
+            if snap and self.phrase.start_bar is None:  # marked: the hub is the authority, this answer is stale
+                self.phrase.adopt(float(args[0]), snap.beat / 4)
         elif addr == "/hub/master_is":
             # Sonic Pi's current master after a hub restart: shown, but not "known" for sending
             m = self.state.master
@@ -504,7 +501,7 @@ class Hub(QObject):
     def _send_start(self):
         snap = self._peers_snap()
         if snap and self.phrase.start_bar is not None:
-            self.send("/mix/start", [self.phrase.song_bar(round(snap.beat / 4))])
+            self.send("/mix/start", [snap.beat / 4 - self.phrase.start_bar + 1])   # song position in bars, fractional
 
     def _switch_song(self, song):
         """Each Run sends /hub/song first: a new registration order starts, settings stay."""

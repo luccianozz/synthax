@@ -38,18 +38,17 @@ class TimelineWidget(QWidget):
         return list(self._rows)
 
     def span(self) -> int:
-        """Bars drawn: the last block end rounded up to a phrase, the playhead + 8, at least 32."""
+        """Bars drawn: the last block end rounded up to a phrase, at least 32. Fixed: the view scrolls."""
         ends = [t if t is not None else f + PHRASE_BARS for _, bl in self._rows for f, t in bl]
-        last = max(ends, default=0)
-        last = -(-last // PHRASE_BARS) * PHRASE_BARS
-        return max(MIN_BARS, last, (self._pos or 0) + 8)
+        last = -(-max(ends, default=0) // PHRASE_BARS) * PHRASE_BARS
+        return max(MIN_BARS, last)
 
     def first_bar(self) -> int:
-        """Left edge: 1 until the playhead nears the right, then it sits at 3/4 of the width."""
+        """Left edge: 1 until the playhead passes 3/4 of the width, then it sits there."""
         n = self.span()
-        if self._pos is None or self._pos < n - 8:
+        if self._pos is None or self._pos <= n * 3 // 4:
             return 1
-        return max(1, self._pos - n * 3 // 4)
+        return self._pos - n * 3 // 4
 
     def paintEvent(self, _):
         p = QPainter(self)
