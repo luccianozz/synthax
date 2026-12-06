@@ -89,6 +89,22 @@ meters stay estimates either way; only Rekordbox's audio is captured.
 the track's BPM in the mixer's top-bar box and click **Set**: the session glides there
 over 2 s (a jump would make Sonic Pi's loops fall behind and die).
 
+## Producing: the Inspector (M10)
+
+Click **Inspector** in the top bar. The panel shows, live and without changing your code:
+
+- **SONG**: every `set` key with its value (your `kill_*` / `mix` switch tables). The box
+  next to a key is editable: type `1`, `0.5`, `true`, `:sym` or text and press Enter; it
+  is applied in Sonic Pi at once (live only, not saved).
+- **Per strip**: the last `synth` / `sample` / `play` call with its options, with later
+  `control` changes overlaid (the kick reads `note 25` while it plays d1); the code's own
+  `with_fx` with their options; `tick` counters. Calls outside any strip (plain
+  `live_loop` songs, `in_thread`) appear under **(other)**.
+
+Values flash when they change. Reports are rate-limited to 4 per second per setting, so
+busy loops aren't slowed. The hooks live in `sonicpi/strip.rb`; after editing it, Stop,
+`run_file` it once, and Run your song.
+
 ## Hybrid mode: how to run
 
 1. **Rekordbox**: Performance mode, LINK on (global section). Keep **deck 2 empty and paused**: its pads and fader also drive the Sonic Pi mixer, and a track on deck 2 plays when you press a pad.
