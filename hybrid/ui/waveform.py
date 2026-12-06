@@ -72,7 +72,7 @@ class WaveformWidget(QWidget):
             if beat - k < self.beats_per_point:      # this pixel column holds beat k
                 b = k // QUANTUM
                 if k % QUANTUM == 0:
-                    phrase = (b - self.phrase_start_bar) % PHRASE_BARS == 0
+                    phrase = (b - (self.phrase_start_bar or 0)) % PHRASE_BARS == 0
                     g.setPen(QPen(QColor("#f9a825" if phrase else "#777"), 2 if phrase else 1))
                     g.drawLine(x, 0, x, h)
                 else:

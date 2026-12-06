@@ -331,3 +331,13 @@ def test_timeline_span_and_scroll(qapp):
     assert t.span() == 32
     t.resize(600, 120)
     t.grab()                                   # paints without error
+
+
+def test_waveform_grid_before_any_mark(qapp, capfd):   # M11: start_bar is None until marked
+    from hybrid.ui.waveform import WaveformWidget
+    w = WaveformWidget()
+    w.set_envelope([0.1] * 300, beats_per_point=0.07)
+    w.set_grid(bar_phase=0.0, phrase_start_bar=None, bar=17)       # beat 68 sits on the edge column
+    w.resize(300, 70)
+    w.grab()
+    assert "Error calling Python override" not in capfd.readouterr().err   # Qt swallows paintEvent errors

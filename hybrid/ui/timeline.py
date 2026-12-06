@@ -80,3 +80,4 @@ class TimelineWidget(QWidget):
             px = int(x(self._pos))
             p.drawLine(px, TOP - 4, px, self.height())
             p.drawText(px + 3, 12, f"bar {self._pos}")
+        p.end()
