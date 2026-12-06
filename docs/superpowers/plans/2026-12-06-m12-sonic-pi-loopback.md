@@ -304,8 +304,8 @@ git commit -m "feat(m12): Sonic Pi spectrum, MIX clip light and per-side loopbac
 - Create (conditional on Task 1 Step 5): `hybrid/sonic_pi_audio.py`, `tests/test_sonic_pi_audio.py`
 
 **Interfaces:**
-- Produces: `$__mix_loop_out: Integer | nil` (read by `__mix_base_specs`); `__mix_loop_out_for(sound_card_name: String) -> Integer | nil` in `strip.rb` (`"Sonic Pi Out"` → 7, `"Sonic Pi Laptop"` → 3, else nil); init.rb line `$__mix_loop_out = __mix_loop_out_for(File.read(File.expand_path("~/.sonic-pi/config/v5-audio-settings.toml"))[/^sound_card_name\s*=\s*"([^"]*)"/, 1].to_s)`.
-- Conditional: `python3 -m hybrid.sonic_pi_audio ddj|laptop` rewrites `sound_card_name` and `num_outputs` in the toml (`ddj` → `"Sonic Pi Out"`, 8; `laptop` → `"Sonic Pi Laptop"`, 4) and prints "restart Sonic Pi".
+- Produces: `$__mix_loop_out: Integer | nil` (read by `__mix_base_specs`); `__mix_loop_out_for(sound_card_name: String) -> Integer | nil` in `strip.rb` (`"Sonic Pi Out"` → 7, `"Sonic Pi Laptop"` → 5, else nil); init.rb line `$__mix_loop_out = __mix_loop_out_for(File.read(File.expand_path("~/.sonic-pi/config/v5-audio-settings.toml"))[/^sound_card_name\s*=\s*"([^"]*)"/, 1].to_s)`.
+- Conditional: `python3 -m hybrid.sonic_pi_audio ddj|laptop` rewrites `sound_card_name` and `num_outputs` in the toml (`ddj` → `"Sonic Pi Out"`, 8; `laptop` → `"Sonic Pi Laptop"`, 6) and prints "restart Sonic Pi".
 
 - [ ] **Step 1: Write the failing Ruby checks** (append to `strip_check.rb`):
 
@@ -317,7 +317,7 @@ $__mix_loop_out = 7
 specs = __mix_base_specs(:kick)
 raise "loop node outermost: #{specs[0].inspect}" unless specs[0] == [:loop_out, :sound_out_stereo, { output: 7, pre_mix: 1 }]
 raise "level still right after it" unless specs[1][0] == :m_level
-raise "loop out from device name" unless __mix_loop_out_for("Sonic Pi Out") == 7 && __mix_loop_out_for("Sonic Pi Laptop") == 3 && __mix_loop_out_for("DDJ-400 Audio Out").nil?
+raise "loop out from device name" unless __mix_loop_out_for("Sonic Pi Out") == 7 && __mix_loop_out_for("Sonic Pi Laptop") == 5 && __mix_loop_out_for("DDJ-400 Audio Out").nil?
 $__mix_loop_out = nil
 puts "m12 ok"
 ```
@@ -336,7 +336,7 @@ Expected: PASS with "m12 ok".
 
 - [ ] **Step 5: init.rb.** Add after the `run_file` line the `$__mix_loop_out = __mix_loop_out_for(...)` line from Interfaces (the user's file; show it in README too). Note: `run_file` runs in parallel, so the line must come from a `sleep 1` after it or be evaluated lazily: use `in_thread { sleep 2; $__mix_loop_out = ... }` in init.rb (strips registered later than 2 s after boot see it).
 
-- [ ] **Step 6 (only if Task 1 Step 5 showed Sonic Pi does not work on the aggregate without the DDJ-400):** `tests/test_sonic_pi_audio.py::test_switch_rewrites_toml(tmp_path)` (writes a toml with the two keys, runs `switch(path, "laptop")`, asserts `sound_card_name = "Sonic Pi Laptop"` and `num_outputs = 4`, then `"ddj"` → `"Sonic Pi Out"`, 8; other lines untouched) → RED → implement `hybrid/sonic_pi_audio.py` with `switch(path: Path, mode: str) -> None` and `__main__` → GREEN. User creates the "Sonic Pi Laptop" aggregate (MacBook Pro Speakers first, BlackHole 16ch second).
+- [ ] **Step 6 (needed: Task 1 Step 5 showed Sonic Pi Out does not boot without the DDJ-400):** `tests/test_sonic_pi_audio.py::test_switch_rewrites_toml(tmp_path)` (writes a toml with the two keys, runs `switch(path, "laptop")`, asserts `sound_card_name = "Sonic Pi Laptop"` and `num_outputs = 6`, then `"ddj"` → `"Sonic Pi Out"`, 8; other lines untouched) → RED → implement `hybrid/sonic_pi_audio.py` with `switch(path: Path, mode: str) -> None` and `__main__` → GREEN. User creates the "Sonic Pi Laptop" aggregate (MacBook Pro Speakers first, BlackHole 16ch second).
 
 - [ ] **Step 7: Docs.** README: the M9 section gets a "Sonic Pi too (M12)" subsection: install steps (16ch, default output, the aggregate, deleting the M9 leftover), the toml lines, the init.rb line, "restart Sonic Pi and switch Link on", what becomes real (master meter, CLIP, spectrum, MIX light) and what stays estimated (per strip), the no-controller mode (either "works as is" or the switch command, per Task 1 Step 5); the "Without the DDJ-400" bullet updated. CLAUDE.md: Loopback bullet gains the two pairs, `SideFrame`, `mix_clip`, `$__mix_loop_out`, and a pitfall line: "`sound_out_stereo output:` above `num_outputs` writes to an internal bus: gate on `$__mix_loop_out`; `run_file` in init.rb runs in parallel, set globals in `in_thread { sleep 2; … }`".
 

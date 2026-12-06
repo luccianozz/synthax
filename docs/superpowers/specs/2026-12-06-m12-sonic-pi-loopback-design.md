@@ -61,7 +61,7 @@ Sonic Pi ── "Sonic Pi Out" aggregate: DDJ-400 ch 1-4   │   hub AudioMonito
   needed). Restart Sonic Pi, Link on again.
 - **`$__mix_loop_out`.** `~/.sonic-pi/config/init.rb` sets `$__mix_loop_out` after loading
   `strip.rb` by reading `sound_card_name` from `v5-audio-settings.toml`: `"Sonic Pi Out"` →
-  7, `"Sonic Pi Laptop"` → 3 (see "Without the controller"), anything else → `nil`. So the
+  7, `"Sonic Pi Laptop"` → 5 (see "Without the controller"), anything else → `nil`. So the
   user never edits init.rb; the toml line is the one switch. `__mix_base_specs`
   prepends `[:loop_out, :sound_out_stereo, { output: $__mix_loop_out, pre_mix: 1 }]`
   only when the global is set, so a Sonic Pi with 4 outputs never addresses bus 7. The
@@ -100,7 +100,7 @@ Sonic Pi ── "Sonic Pi Out" aggregate: DDJ-400 ch 1-4   │   hub AudioMonito
   Sonic Pi on "Sonic Pi Out" with the DDJ-400 unplugged. If Sonic Pi boots, plays on the
   Mac speakers and BlackHole keeps channels 5-20, nothing more is needed. Otherwise a
   second aggregate **Sonic Pi Laptop** (MacBook Pro Speakers 1-2 + BlackHole 16ch 3-18,
-  `num_outputs = 4`, `$__mix_loop_out = 3`, no headphone cue) and a one-line switch tool
+  `num_outputs = 6`, `$__mix_loop_out = 5` (= BlackHole 3-4), no headphone cue) and a one-line switch tool
   `python3 -m hybrid.sonic_pi_audio ddj|laptop` that rewrites `sound_card_name` and
   `num_outputs` in the toml (restart Sonic Pi after). The hub's monitor needs no change:
   Sonic Pi's copy lands on BlackHole 3-4 either way.
