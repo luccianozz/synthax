@@ -107,6 +107,30 @@ Values flash when they change. Reports are rate-limited to 4 per second per sett
 busy loops aren't slowed. The hooks live in `sonicpi/strip.rb`; after editing it, Stop,
 `run_file` it once, and Run your song.
 
+## Arranging: blocks (M11)
+
+A strip can play only between bars of the song, "like blocks in Ableton, but from code":
+
+```ruby
+strip :hat, from: 3 do … end                 # from bar 3 on
+strip :sub, from: 5, to: 12 do … end         # bars 5 to 12 (inclusive: 8 bars), then silent
+strip :drone, blocks: [[9, 16], [25, nil]] do … end   # two blocks, the second open-ended
+```
+
+- Bars are 1-based and count from the **song start**: the **Phrase start** button in the
+  window or **SHIFT + deck 2 CUE** on the controller, taken on the nearest bar boundary
+  (press just before beat 1 and that bar is bar 1). Until you mark, the first Run marks the
+  bar it landed in. Marking again moves bar 1; strips follow on the next bar.
+- A block starts on beat 1 of its bar with the pattern at its start (Sonic Pi reads the Link
+  grid itself). It ends at the end of the pass that reaches its last bar, so a 2-bar
+  pattern finishes.
+- Re-Run keeps the arrangement (edit `from:` while playing and Run again); Stop + Run
+  resumes from the current bar. A strip without blocks plays as before, never waits.
+- The **timeline** under the strips shows one row per strip, blocks lit while playing, the
+  playhead at the current bar; the top bar shows "bar N". Without the mixer, bar 1 is the
+  bar the Run started in; without Link peers the mixer neither marks nor sends.
+- Demo: `sonicpi/demo_blocks.rb`.
+
 ## Hybrid mode: how to run
 
 1. **Rekordbox**: Performance mode, LINK on (global section). Keep **deck 2 empty and paused**: its pads and fader also drive the Sonic Pi mixer, and a track on deck 2 plays when you press a pad.
@@ -131,12 +155,13 @@ end
 | Deck 2 fader | Sonic Pi master volume (speakers) |
 | Deck 2 EQ HI/MID/LOW | Sonic Pi master EQ (LOW fully left = bass kill) |
 | Deck 2 headphone CUE | Sonic Pi in headphones (pre-fader) |
+| SHIFT + deck 2 CUE | Mark the song start: this bar is bar 1 for blocks and the phrase counter |
 | Deck 2 pads 1-8, HOT CUE mode | Strips 1-8 on/off, landing on the next beat (SHIFT + pad: next bar); the ON button blinks until it lands; pad lights show the state |
 | Deck 2 tempo slider | Link session tempo, ±8 % around the centre (Rekordbox's deck follows too, since LINK is on). **Centre tempo** in the window re-centres |
 | Crossfader | Sonic Pi on the deck 2 side, constant-power curve |
 | BEAT FX (CH SELECT on **2**): FX ON, level knob, BEAT ◀ ▶ | Echo / low-pass / high-pass / reverb on Sonic Pi (type chosen in the window). On 1 or MASTER the hub ignores the section and Rekordbox uses it |
 | Deck 2 pads in **BEAT JUMP** mode | Scenes: pad = recall on the next bar (or phrase, chosen in the window); **SHIFT + pad** = save the current mix into that slot |
-| Window | Per-strip EQ curve, effects, volume, on/off; phrase start; deck 1 levels; scenes bar (click recall, right-click save, double-click rename); song browser (double-click runs a song in Sonic Pi, Stop all, Record) |
+| Window | Per-strip EQ curve, effects, volume, on/off; phrase start; timeline of blocks; deck 1 levels; scenes bar (click recall, right-click save, double-click rename); song browser (double-click runs a song in Sonic Pi, Stop all, Record) |
 
 Things to know:
 
