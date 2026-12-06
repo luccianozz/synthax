@@ -227,3 +227,30 @@ def test_waveform_widget_takes_band_colours(qapp):
     assert dark.lightness() < pale.lightness()
     w.set_envelope([0.2], beats_per_point=0.07)   # bands optional
     w.repaint()
+
+
+# ---- M10 ----
+
+def test_inspector_panel_lines_and_edit(qapp):
+    from hybrid.inspector import InspectorState
+    from hybrid.ui.inspector import InspectorPanel
+    st = InspectorState()
+    st.set("kill_x", 1)
+    st.call("kick", "synth", "sine", {"note": 37, "amp": 1.8})
+    st.fxcode("kick", "hpf", {"cutoff": 105})
+    st.tick("kick", "bar", 12)
+    p = InspectorPanel()
+    got = []
+    p.set_edited.connect(lambda k, v: got.append((k, v)))
+    p.update_from(st)
+    lines = p.visible_lines()
+    assert lines[0].startswith("SONG") and any("kill_x" in l for l in lines)
+    assert any("synth :sine" in l and "note 37" in l and "amp 1.8" in l for l in lines)
+    assert any("fx :hpf" in l and "cutoff 105" in l for l in lines)
+    assert any("tick :bar 12" in l for l in lines)
+    p.edits["kill_x"].setText("0")
+    p.edits["kill_x"].editingFinished.emit()
+    assert got == [("kill_x", "0")]
+    st.ctl("kick", "synth", "sine", {"note": 25})
+    p.update_from(st)
+    assert any("note 25" in l for l in p.visible_lines()) and p.flashing()

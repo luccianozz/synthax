@@ -150,3 +150,15 @@ def test_window_tempo_entry_ramps(qapp):
     w.top.tempo_entry.setValue(125.0)
     w.top.tempo_set.click()
     assert link.set_calls and link.set_calls[-1] < 137.0
+
+
+def test_window_inspector_toggle_and_wiring(qapp):
+    hub, w, sent = make(qapp)
+    assert w.inspector.isHidden()
+    w.top.inspector_button.click()
+    assert not w.inspector.isHidden()
+    hub.handle_osc("/hub/set", ["kill_x", "1"])
+    hub.tick()
+    w.inspector.edits["kill_x"].setText("0")
+    w.inspector.edits["kill_x"].editingFinished.emit()
+    assert sent[-1] == ("/mix/set", ["kill_x", "0"])

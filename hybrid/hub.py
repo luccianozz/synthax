@@ -1,4 +1,5 @@
 """The hub: one mixer state, fed by the DDJ-400, the window and Sonic Pi."""
+import json
 import threading
 import time
 from pathlib import Path
@@ -7,6 +8,7 @@ import mido
 from PySide6.QtCore import QObject, QTimer, Signal
 from pythonosc import dispatcher, osc_server
 
+from hybrid.inspector import InspectorState, encode_set_value, parse_set_value
 from hybrid.leds import LedWriter
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
@@ -40,6 +42,7 @@ class Hub(QObject):
     pending_changed = Signal(dict)      # strip name -> Link beat a quantized change lands on
     scenes_changed = Signal()
     audio_frame = Signal(object)        # AudioFrame from the loopback, or None when there is none
+    inspector_changed = Signal()        # at most once per tick
 
     _midi_in = Signal(object)           # marshal MIDI and OSC threads onto the Qt thread
     _osc_in = Signal(str, list)
@@ -55,6 +58,8 @@ class Hub(QObject):
         self._last_audio_try = 0.0
         self.scheduler = Scheduler(link)
         self.phrase = PhraseCounter()
+        self.inspector = InspectorState()
+        self._inspector_dirty = False
         self.scene_quantize = "bar"     # or "phrase"
         self.scheduler.on_change = self.pending_changed.emit
         self.osc_port = osc_port
@@ -149,6 +154,8 @@ class Hub(QObject):
         if addr == "/hub/song":
             self._switch_song(str(args[0]))
             self.sonic_pi_error.emit("")
+            self.inspector.clear_strips()
+            self._inspector_dirty = True
         elif addr == "/hub/master_is":
             # Sonic Pi's current master after a hub restart: shown, but not "known" for sending
             m = self.state.master
@@ -174,6 +181,27 @@ class Hub(QObject):
             if self.known:
                 self.send(*self._master_msg())
             self._changed(save=False)
+        elif addr in ("/hub/call", "/hub/ctl", "/hub/fxcode"):
+            try:
+                opts = json.loads(str(args[-1]))
+            except (ValueError, TypeError):
+                return
+            if not isinstance(opts, dict):
+                return
+            if addr == "/hub/fxcode":
+                self.inspector.fxcode(str(args[0]), str(args[1]), opts)
+            else:
+                (self.inspector.call if addr == "/hub/call" else self.inspector.ctl)(str(args[0]), str(args[1]), str(args[2]), opts)
+            self._inspector_dirty = True
+        elif addr == "/hub/tick":
+            self.inspector.tick(str(args[0]), str(args[1]), args[2])
+            self._inspector_dirty = True
+        elif addr == "/hub/set":
+            try:
+                self.inspector.set(str(args[0]), json.loads(str(args[1])))
+            except (ValueError, TypeError):
+                return
+            self._inspector_dirty = True
         elif addr == "/hub/hit":
             name, amp = str(args[0]), float(args[1])
             s = self.state.strips.get(name)
@@ -223,6 +251,9 @@ class Hub(QObject):
     def tick(self):
         if self.flush:
             self.flush()
+        if self._inspector_dirty:
+            self._inspector_dirty = False
+            self.inspector_changed.emit()
         if self.link:
             snap = self.link.read()
             if not self._tempo_centred and snap.peers > 0:
@@ -344,6 +375,13 @@ class Hub(QObject):
         return addr, [v if f in self.known else KEEP for f, v in zip(MASTER_FIELDS, args)]
 
     # ---- scenes ----------------------------------------------------------
+
+    def set_value(self, key: str, text: str):
+        """A set row edited in the window: live in Sonic Pi, never saved."""
+        value = parse_set_value(text)
+        self.inspector.set(key, value)
+        self.send("/mix/set", [key, encode_set_value(value)])
+        self._inspector_dirty = True
 
     def recall_scene(self, i: int):
         """Apply scene i on the next bar (or phrase). A later intention than a pending pad."""

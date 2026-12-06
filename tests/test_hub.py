@@ -95,6 +95,7 @@ def test_controller_unplugged_mid_set(monkeypatch, hub):
     names = ["DDJ-400"]
     monkeypatch.setattr("mido.get_input_names", lambda: names)
     monkeypatch.setattr("mido.open_input", lambda name, callback: type("P", (), {"close": lambda self: None})())
+    monkeypatch.setattr("mido.open_output", lambda name: type("O", (), {"close": lambda self: None, "send": lambda self, m: None})())
     hub.start()
     assert hub.controller_connected is True
     names.clear()
@@ -569,3 +570,30 @@ def test_deck1_clip_is_held_and_master_estimate_stays(hub):          # review #2
         hub.handle_osc("/hub/hit", ["kick", 1.5])
     hub.tick()
     assert hub.last_clip is True                               # Sonic Pi's estimate still shows with the loopback alive
+
+
+# ---- M10: inspector ----
+
+def test_hub_inspector_osc_and_edit(hub, sent):
+    hub.handle_osc("/hub/call", ["kick", "synth", "sine", '{"note": 37}'])
+    hub.handle_osc("/hub/ctl", ["kick", "synth", "sine", '{"note": 25}'])
+    hub.handle_osc("/hub/fxcode", ["kick", "hpf", '{"cutoff": 105}'])
+    hub.handle_osc("/hub/tick", ["kick", "bar", 12])
+    hub.handle_osc("/hub/set", ["kill_x", "1"])
+    seen = []
+    hub.inspector_changed.connect(lambda: seen.append(1))
+    hub.tick()
+    hub.tick()
+    assert seen == [1]                                        # once per tick while dirty
+    k = hub.inspector.strips["kick"]
+    assert k.calls[("synth", "sine")] == {"note": 25} and k.fx["hpf"] == {"cutoff": 105} and k.ticks["bar"] == 12
+    assert hub.inspector.sets["kill_x"] == 1
+    hub.set_value("kill_x", "0")
+    assert sent[-1] == ("/mix/set", ["kill_x", "0"]) and hub.inspector.sets["kill_x"] == 0
+    hub.handle_osc("/hub/song", ["s"])
+    assert hub.inspector.strips == {} and hub.inspector.sets["kill_x"] == 0
+
+
+def test_hub_inspector_bad_json_ignored(hub):
+    hub.handle_osc("/hub/call", ["kick", "synth", "sine", "{nope"])
+    assert "kick" not in hub.inspector.strips

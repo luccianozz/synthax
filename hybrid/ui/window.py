@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow,
 from hybrid.midi_map import Action
 from hybrid.songs import default_dirs, list_songs
 from hybrid.sonic_pi_cmd import SonicPiCommand
+from hybrid.ui.inspector import InspectorPanel
 from hybrid.ui.scenes import ScenesBar
 from hybrid.ui.songs import SongsPanel
 from hybrid.ui.strip import MasterStripWidget, Meter, StripWidget
@@ -32,6 +33,8 @@ class TopBar(QWidget):
         self.error = QLabel("")
         self.error.setStyleSheet("color: #e53935")
         self.centre_button = QPushButton("Centre tempo")
+        self.inspector_button = QPushButton("Inspector")
+        self.inspector_button.setCheckable(True)
         self.tempo_entry = QDoubleSpinBox()
         self.tempo_entry.setRange(60.0, 200.0)
         self.tempo_entry.setDecimals(1)
@@ -45,6 +48,7 @@ class TopBar(QWidget):
         for w in (self.bpm, self.centre_button, self.tempo_entry, self.tempo_set, self.position, QLabel("·"), self.phrase, self.phrase_button):
             lay.addWidget(w)
         lay.addStretch()
+        lay.addWidget(self.inspector_button)
         lay.addWidget(self.loopback)
         lay.addWidget(self.error)
         lay.addWidget(self.controller)
@@ -106,6 +110,8 @@ class MainWindow(QMainWindow):
         self.deck1 = Deck1Panel()
         self.master = MasterStripWidget()
         self.waveform = WaveformWidget()
+        self.inspector = InspectorPanel()
+        self.inspector.hide()
         self.strip_row = QHBoxLayout()
         self.strip_row.addStretch()
         strips_box = QWidget()
@@ -117,6 +123,7 @@ class MainWindow(QMainWindow):
         body = QHBoxLayout()
         body.addWidget(self.songs)
         body.addWidget(scroll, 1)
+        body.addWidget(self.inspector)
         body.addWidget(self.deck1)
         body.addWidget(self.master)
         root = QWidget()
@@ -139,6 +146,9 @@ class MainWindow(QMainWindow):
         hub.sonic_pi_error.connect(self.top.error.setText)
         hub.pending_changed.connect(self._pending)
         self.top.centre_button.clicked.connect(self._centre_tempo)
+        self.top.inspector_button.toggled.connect(self.inspector.setVisible)
+        hub.inspector_changed.connect(lambda: self.inspector.update_from(hub.inspector))
+        self.inspector.set_edited.connect(hub.set_value)
         self.top.tempo_set.clicked.connect(lambda: hub.ramp_tempo(self.top.tempo_entry.value()))
         self.top.phrase_button.clicked.connect(self._mark_phrase)
         hub.scenes_changed.connect(lambda: self.scenes.set_scenes(hub.state.scenes))
