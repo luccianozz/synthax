@@ -108,38 +108,54 @@ def strip(name, &body)
   end
 end
 
+# Apply hub values to the running effects. A strip whose effects don't exist
+# yet (loop not started, or stopped) only has its values stored.
+def __mix_apply_strip(name, on, vol, *eq)
+  st = { on: on == 1, volume: vol, eq: eq.each_slice(2).to_a }
+  $__mix_strips[name.to_sym] = st
+  n = $__mix_nodes[name.to_sym] || {}
+  control n[:s_level], amp: st[:on] ? st[:volume] : 0 if n[:s_level]
+  control n[:s_eq], **__mix_strip_eq_opts(st) if n[:s_eq]
+end
+
+def __mix_apply_master(vol, low, mid, high, cue, cue_level)
+  m = $__mix_master
+  m[:volume] = vol if vol >= 0      # -1: hub doesn't know the fader yet, keep ours
+  m.merge!(low: low, mid: mid, high: high, cue: cue == 1, cue_level: cue_level)
+  eq = __mix_master_eq_opts
+  $__mix_nodes.each_value do |n|
+    control n[:m_level], amp: m[:volume] if n[:m_level]
+    control n[:cue], pre_mix: __mix_cue_amp if n[:cue]
+    MIX_MASTER_EQ_NODES.times { |i| control n[:"m_eq#{i}"], **eq if n[:"m_eq#{i}"] }
+  end
+end
+
+# An error inside a live_loop stops it for good, so a bad message must never
+# take the mixer down mid-set: log it and keep listening.
+def __mix_guard(what)
+  yield
+rescue StandardError => e
+  puts "mixer: #{what} ignored: #{e.message}"
+end
+
 # Control loops: started (or kept) by every song/strip call, so they survive Stop.
 def __mix_listen
   live_loop :__mix_in_strip do
     use_real_time
-    name, on, vol, *eq = sync "/osc*/mix/strip"
-    st = { on: on == 1, volume: vol, eq: eq.each_slice(2).to_a }
-    $__mix_strips[name.to_sym] = st
-    n = $__mix_nodes[name.to_sym]
-    if n
-      control n[:s_level], amp: st[:on] ? st[:volume] : 0
-      control n[:s_eq], **__mix_strip_eq_opts(st)
-    end
+    args = sync "/osc*/mix/strip"
+    __mix_guard("/mix/strip") { __mix_apply_strip(*args) }
   end
 
   live_loop :__mix_in_master do
     use_real_time
-    vol, low, mid, high, cue, cue_level = sync "/osc*/mix/master"
-    m = $__mix_master
-    m[:volume] = vol if vol >= 0      # -1: hub doesn't know the fader yet, keep ours
-    m.merge!(low: low, mid: mid, high: high, cue: cue == 1, cue_level: cue_level)
-    eq = __mix_master_eq_opts
-    $__mix_nodes.each_value do |n|
-      control n[:m_level], amp: m[:volume] if n[:m_level]
-      control n[:cue], pre_mix: __mix_cue_amp if n[:cue]
-      MIX_MASTER_EQ_NODES.times { |i| control n[:"m_eq#{i}"], **eq if n[:"m_eq#{i}"] }
-    end
+    args = sync "/osc*/mix/master"
+    __mix_guard("/mix/master") { __mix_apply_master(*args) }
   end
 
   live_loop :__mix_in_fx do
     use_real_time
     name, chain = sync "/osc*/mix/fx"
     require "json"
-    $__mix_fx[name.to_sym] = JSON.parse(chain)   # rebuilt at the strip's next pass
+    __mix_guard("/mix/fx") { $__mix_fx[name.to_sym] = JSON.parse(chain) }   # rebuilt at the strip's next pass
   end
 end
