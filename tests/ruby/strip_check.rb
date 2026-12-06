@@ -60,3 +60,18 @@ __mix_apply_master(0.5, -1000, 0, -1000, -1000, -1000)
 m = $__mix_master
 raise "keep master fields: #{m.inspect}" unless m[:volume] == 0.5 && m[:low] == -60.0 && m[:mid] == 0 && m[:cue] == true
 puts "review fixes ok"
+
+# M6 Task 8: hello -> re-register everything the current Run started
+$sent = []
+def osc_send(host, port, path, *args) = $sent << [path, *args]
+$__mix_live_loops = []
+def live_loop(name, &blk) = $__mix_live_loops << name
+song(:s)
+strip(:kick) {}
+strip(:hat) {}
+$sent.clear
+__mix_hello
+raise "hello replies: #{$sent.inspect}" unless $sent[0] == ["/hub/song", "s"] &&
+  $sent[1] == ["/hub/register", "kick", 0] && $sent[2] == ["/hub/register", "hat", 1] &&
+  $sent[3][0] == "/hub/master_is" && $sent[3].size == 8
+puts "hello ok"

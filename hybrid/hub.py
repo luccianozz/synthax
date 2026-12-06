@@ -10,6 +10,7 @@ from pythonosc import dispatcher, osc_server
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
 from hybrid.osc_proto import HUB_PORT, KEEP, fx_msg, master_msg, strip_msg
+from hybrid.sonic_pi_log import SonicPiLog
 from hybrid.quantize import HIT_OFFSET_BEATS, Scheduler, next_bar, next_beat
 from hybrid.state import SoftTakeover, db_to_knob, knob_to_db
 
@@ -28,6 +29,7 @@ class Hub(QObject):
     clip = Signal(bool)
     deck1 = Signal(dict)                # volume, low, mid, high (0..1)
     controller = Signal(bool)
+    sonic_pi_error = Signal(str)        # last Sonic Pi runtime error; "" when cleared
     pending_changed = Signal(dict)      # strip name -> Link beat a quantized change lands on
 
     _midi_in = Signal(object)           # marshal MIDI and OSC threads onto the Qt thread
@@ -57,6 +59,8 @@ class Hub(QObject):
         self._port = None
         self._server = None
         self._last_check = 0.0
+        self.spider_log = SonicPiLog(from_start=False)
+        self._last_log_poll = 0.0
         self._midi_in.connect(self._on_midi)
         self._osc_in.connect(self.handle_osc)
 
@@ -92,6 +96,16 @@ class Hub(QObject):
     def handle_osc(self, addr: str, args: list):
         if addr == "/hub/song":
             self._switch_song(str(args[0]))
+            self.sonic_pi_error.emit("")
+        elif addr == "/hub/master_is":
+            # Sonic Pi's current master after a hub restart: shown, but not "known" for sending
+            m = self.state.master
+            vals = [float(v) for v in args]
+            m.volume, m.low_db, m.mid_db, m.high_db = vals[0:4]
+            m.cue, m.cue_level = vals[4] == 1, vals[5]
+            if len(vals) > 6:
+                m.xf = vals[6]
+            self._changed(save=False)
         elif addr == "/hub/register":
             name, order = str(args[0]), int(args[1])
             names = [n for n in self.state.order if n != name]
@@ -159,6 +173,11 @@ class Hub(QObject):
         self._levels = {k: v * METER_DECAY for k, v in self._levels.items()}
         if time.monotonic() - self._last_check >= RETRY_SECONDS:
             self.check_controller()
+        if time.monotonic() - self._last_log_poll >= 1.0:
+            self._last_log_poll = time.monotonic()
+            err = self.spider_log.poll()
+            if err:
+                self.sonic_pi_error.emit(err)
 
     def check_controller(self):
         self._last_check = time.monotonic()
@@ -184,6 +203,7 @@ class Hub(QObject):
         # One thread, in arrival order: /hub/song must be handled before the registers after it.
         self._server = osc_server.BlockingOSCUDPServer(("127.0.0.1", self.osc_port), d)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        self.send("/mix/hello", [])      # a running Sonic Pi re-registers its strips
 
     def stop(self):
         if self._server:

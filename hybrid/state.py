@@ -48,6 +48,7 @@ class MasterState:
     high_db: float = 0
     cue: bool = False
     cue_level: float = 0.8
+    xf: float = 1.0              # crossfader gain for deck 2 (constant power), 1 = full
 
 
 class SoftTakeover:

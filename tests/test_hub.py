@@ -184,3 +184,29 @@ def test_pending_changed_signal_and_fire(hub_with_link, sent):
     timers[-1]()
     assert hub.state.strips["kick"].on is False and seen[-1] == {}
     assert sent[-1] == ("/mix/strip", ["kick", 0, 0.8, 100, 0, 1000, 0, 8000, 0])
+
+
+def test_hub_emits_and_clears_error(hub, tmp_path):
+    from hybrid.sonic_pi_log import SonicPiLog
+    p = tmp_path / "spider.log"
+    p.write_text("")
+    hub.spider_log = SonicPiLog(p)
+    seen = []
+    hub.sonic_pi_error.connect(seen.append)
+    p.write_text("[0] [ruby-error] Exception job=1 line=1: Runtime Error boom\n")
+    hub._last_log_poll = -10
+    hub.tick()
+    assert seen[-1] == "boom"
+    hub.handle_osc("/hub/song", ["s"])
+    assert seen[-1] == ""
+
+
+def test_start_sends_hello(hub, sent):
+    hub.start()
+    assert ("/mix/hello", []) in sent
+
+
+def test_master_is_updates_display_but_not_known(hub, sent):
+    hub.handle_osc("/hub/master_is", [0.7, -60, 0, 0, 1, 0.8, 1.0])
+    assert hub.state.master.volume == 0.7 and hub.state.master.cue is True
+    assert hub.known == set()

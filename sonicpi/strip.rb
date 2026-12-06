@@ -20,6 +20,8 @@ $__mix_master ||= { volume: 1.0, low: 0.0, mid: 0.0, high: 0.0, cue: false, cue_
 $__mix_strips ||= {}
 $__mix_fx ||= {}
 $__mix_nodes ||= {}
+$__mix_song = nil
+$__mix_names = []      # strips registered by the current Run, in order
 
 MIX_EQ_DB = 15.0          # one :eq node spans -1..1 = -15..+15 dB
 MIX_MASTER_EQ_NODES = 4
@@ -80,6 +82,8 @@ singleton_class.prepend(MixHits) unless singleton_class.include?(MixHits)
 # define replaces any method of the same name for every buffer until restart.
 def song(name)
   $__mix_order = 0
+  $__mix_song = name.to_s
+  $__mix_names = []
   osc_send *$__mix_hub, "/hub/song", name.to_s
   __mix_listen
 end
@@ -87,6 +91,7 @@ end
 def strip(name, &body)
   name = name.to_sym
   osc_send *$__mix_hub, "/hub/register", name.to_s, $__mix_order
+  $__mix_names << name.to_s unless $__mix_names.include?(name.to_s)
   $__mix_order += 1
   __mix_listen
   live_loop name do
@@ -168,8 +173,24 @@ rescue StandardError => e
   puts "mixer: #{what} ignored: #{e.message}"
 end
 
+# A hub that (re)starts asks who is playing: answer with the current Run's song and
+# strips, and with our master values so the window can show them.
+def __mix_hello
+  osc_send *$__mix_hub, "/hub/song", $__mix_song if $__mix_song
+  $__mix_names.each_with_index { |n, i| osc_send *$__mix_hub, "/hub/register", n, i }
+  m = $__mix_master
+  osc_send *$__mix_hub, "/hub/master_is", m[:volume].to_f, m[:low].to_f, m[:mid].to_f, m[:high].to_f,
+           (m[:cue] ? 1 : 0), m[:cue_level].to_f, (m[:xf] || 1.0).to_f
+end
+
 # Control loops: started (or kept) by every song/strip call, so they survive Stop.
 def __mix_listen
+  live_loop :__mix_in_hello do
+    use_real_time
+    sync "/osc*/mix/hello"
+    __mix_guard("/mix/hello") { __mix_hello }
+  end
+
   live_loop :__mix_in_strip do
     use_real_time
     args = sync "/osc*/mix/strip"
