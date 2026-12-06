@@ -222,4 +222,15 @@ raise "bad json ignored" unless __mix_parse("{nope").nil?
 $sent.clear
 __mix_hello
 raise "hello replays set" unless $sent.any? { |m| m[0] == "/hub/set" && m[1] == "kill_x" }
+# hello forgets what was reported, so a restarted hub gets unchanged calls again
+Thread.current[:__mix_strip] = :kick
+$now = 10.0
+synth(:sine, note: 40, amp: 1.0)
+$sent.clear
+synth(:sine, note: 40, amp: 1.0)
+raise "unchanged: silent" if $sent.any? { |m| m[0] == "/hub/call" }
+__mix_hello
+synth(:sine, note: 40, amp: 1.0)
+raise "after hello: reported again" unless $sent.any? { |m| m[0] == "/hub/call" && m[1] == "kick" }
+Thread.current[:__mix_strip] = nil
 puts "m10 hooks ok"

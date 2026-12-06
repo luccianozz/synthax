@@ -342,6 +342,7 @@ end
 # A hub that (re)starts asks who is playing: answer with the current Run's song and
 # strips, and with our master values so the window can show them.
 def __mix_hello
+  $__mix_last_sent.clear          # a (re)started hub needs every call again, changed or not
   osc_send *$__mix_hub, "/hub/song", $__mix_song if $__mix_song
   $__mix_names.each_with_index { |n, i| osc_send *$__mix_hub, "/hub/register", n, i }
   m = $__mix_master
