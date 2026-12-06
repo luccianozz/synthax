@@ -138,6 +138,8 @@ end
 
 Things to know:
 
+- **Without the DDJ-400 plugged in**, set the Mac's sound output to the speakers before opening Sonic Pi: it falls back to the default output, and BlackHole can't run its audio engine.
+
 - **Lights**: the hub drives deck 2's pad and CUE lights and refreshes them every 2 s, so they always show the mixer's state while it runs.
 - **Strips are channel strips**: the mixer chain around each loop is built once per Run and lives with the loop (M7), so mute, fader, EQ and beat FX act instantly, tails included. Effects you add from the window ("+ add fx") are rebuilt each loop pass, so adding or removing one lands at the strip's next pass.
 - **Tempo**: never step the Link tempo in one jump (e.g. from code): Sonic Pi's loops throw "thread got too far behind time" and die. The slider is gradual and safe.
