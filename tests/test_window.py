@@ -175,3 +175,15 @@ def test_window_fits_a_laptop_screen_with_everything_open(qapp):
     hub.tick()
     m = w.minimumSizeHint()
     assert m.width() <= 1050 and m.height() <= 560          # the 14" MacBook is 1512 logical px wide
+
+
+def test_window_shows_song_bar_and_timeline(qapp):
+    hub, w, _ = make(qapp)
+    hub.handle_osc("/hub/song", ["b"])
+    hub.handle_osc("/hub/register", ["hat", 0, "[[17, 64]]"])
+    assert w.timeline.rows() == [("hat", [(17, 64)])]
+    assert w.top.song_bar.text() == "bar —"
+    w.top.phrase_button.click()                # no Link here: marks the window's bar
+    assert w.top.song_bar.text() == "bar 1"
+    hub.clock.emit(LinkSnapshot(126, 4 * 4 + 1.5, 1))    # bar 4 -> song bar 5
+    assert w.top.song_bar.text() == "bar 5"

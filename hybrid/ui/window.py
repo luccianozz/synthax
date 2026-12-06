@@ -7,6 +7,7 @@ from hybrid.midi_map import Action
 from hybrid.songs import default_dirs, list_songs
 from hybrid.sonic_pi_cmd import SonicPiCommand
 from hybrid.ui.inspector import InspectorPanel
+from hybrid.ui.timeline import TimelineWidget
 from hybrid.ui.scenes import ScenesBar
 from hybrid.ui.songs import SongsPanel
 from hybrid.ui.strip import MasterStripWidget, Meter, StripWidget
@@ -34,6 +35,7 @@ class TopBar(QWidget):
         self.bpm = QLabel("— BPM")
         self.position = QLabel("bar — · beat —")
         self.phrase = QLabel("bar — / 16")
+        self.song_bar = QLabel("bar —")               # M11: song bar, counted from the mark
         self.phrase_button = QPushButton("Phrase start")
         self.deck2 = QLabel("")
         self.controller = QLabel("")
@@ -58,7 +60,7 @@ class TopBar(QWidget):
             row1.addWidget(w)
         row1.addStretch()
         row1.addWidget(self.deck2)
-        for w in (self.position, QLabel("·"), self.phrase, self.phrase_button, self.inspector_button):
+        for w in (self.position, QLabel("·"), self.phrase, self.song_bar, self.phrase_button, self.inspector_button):
             row2.addWidget(w)
         row2.addStretch()
         row2.addWidget(self.loopback)
@@ -125,6 +127,7 @@ class MainWindow(QMainWindow):
         self.waveform = WaveformWidget()
         self.inspector = InspectorPanel()
         self.inspector.hide()
+        self.timeline = TimelineWidget()
         self.strip_row = QHBoxLayout()
         self.strip_row.addStretch()
         strips_box = QWidget()
@@ -144,6 +147,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.top)
         lay.addWidget(self.scenes)
         lay.addLayout(body)
+        lay.addWidget(self.timeline)
         lay.addWidget(self.waveform)
         self.setCentralWidget(root)
         screen = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
@@ -205,6 +209,8 @@ class MainWindow(QMainWindow):
         self.master.update_from(st.master)
         self.scenes.set_scenes(st.scenes)
         self.songs.set_current(self.hub.song)
+        if self.timeline.rows() != [(n, self.hub.blocks.get(n, [])) for n in st.order]:
+            self.timeline.set_blocks(st.order, self.hub.blocks)
         m = st.master
         self.top.deck2.setText(f"Deck 2: {'CUE ● ' if m.cue else ''}fader {m.volume:.0%} · xf {m.xf:.0%}")
 
@@ -274,12 +280,16 @@ class MainWindow(QMainWindow):
             self.top.bpm.setText(f"{snap.bpm:.1f} BPM (centre {self.hub.tempo_centre:.1f}) · LINK {snap.peers} peer{'s' * (snap.peers != 1)}")
 
     def _mark_phrase(self):
-        self.hub.phrase.mark_start(self.bar)
+        if not self.hub.mark_start():                  # no Link peers: the hub cannot place the bar, mark ours
+            self.hub.phrase.mark_start(self.bar)
         self._show_phrase()
 
     def _show_phrase(self):
         n, left = self.hub.phrase.position(self.bar)
         self.top.phrase.setText(f"bar {n} / {self.hub.phrase.length} · {left} to next")
+        sb = self.hub.phrase.song_bar(self.bar)
+        self.top.song_bar.setText(f"bar {sb}" if sb is not None else "bar —")
+        self.timeline.set_position(sb)
 
     def _controller(self, connected):
         self.top.controller.setText("" if connected else

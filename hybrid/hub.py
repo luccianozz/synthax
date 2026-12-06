@@ -491,12 +491,14 @@ class Hub(QObject):
         snap = self.link.read()
         return snap if snap.peers > 0 else None     # without peers the hub cannot place a bar
 
-    def mark_start(self):
-        """Song bar 1 = the nearest Link bar boundary; tell Sonic Pi."""
+    def mark_start(self) -> bool:
+        """Song bar 1 = the nearest Link bar boundary; tell Sonic Pi. False without Link peers."""
         snap = self._peers_snap()
-        if snap:
-            self.phrase.mark_nearest(snap.beat)
-            self._send_start()
+        if not snap:
+            return False
+        self.phrase.mark_nearest(snap.beat)
+        self._send_start()
+        return True
 
     def _send_start(self):
         snap = self._peers_snap()

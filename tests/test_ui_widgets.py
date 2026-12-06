@@ -315,3 +315,19 @@ def test_inspector_unmodified_set_row_does_not_send(qapp):   # review M-3
     p.edits["notes"].setModified(True)
     p.edits["notes"].editingFinished.emit()
     assert got == [("notes", "[1 2]")]
+
+
+def test_timeline_span_and_scroll(qapp):
+    from hybrid.ui.timeline import TimelineWidget
+    t = TimelineWidget()
+    t.set_blocks(["kick", "hat"], {"kick": [], "hat": [(17, 64)]})
+    assert t.rows() == [("kick", []), ("hat", [(17, 64)])]
+    assert t.span() == 64 and t.first_bar() == 1
+    t.set_position(70)
+    assert t.span() >= 78 and t.first_bar() <= 70 <= t.first_bar() + t.span()
+    t.set_position(None)
+    assert t.first_bar() == 1
+    t.set_blocks([], {})
+    assert t.span() == 32
+    t.resize(600, 120)
+    t.grab()                                   # paints without error
