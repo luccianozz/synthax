@@ -1,0 +1,68 @@
+from hybrid.state import EqPoint, MasterState, StripState
+from hybrid.ui.eq_curve import EqCurveWidget, db_to_y, freq_to_x, x_to_freq, y_to_db
+from hybrid.ui.strip import MasterStripWidget, StripWidget
+
+
+def test_freq_mapping_round_trip_and_log():
+    assert freq_to_x(20, 100) == 0 and freq_to_x(20000, 100) == 100
+    assert abs(freq_to_x(632.5, 100) - 50) < 0.5          # geometric middle
+    assert abs(x_to_freq(freq_to_x(1000, 300), 300) - 1000) < 1
+
+
+def test_db_mapping_strip_range_is_sonic_pi_eq_range():
+    assert db_to_y(15, 100) == 0 and db_to_y(-15, 100) == 100
+    assert abs(y_to_db(db_to_y(-3, 80), 80) + 3) < 0.01
+
+
+def test_db_mapping_custom_range():
+    assert db_to_y(-60, 100, lo=-60, hi=6) == 100
+
+
+def test_curve_emits_edited_points(qapp):
+    w = EqCurveWidget(drag_freq=True)
+    w.resize(200, 100)
+    got = []
+    w.points_edited.connect(got.append)
+    w.set_points([EqPoint(100, 0), EqPoint(1000, 0), EqPoint(8000, 0)])
+    w.move_point(1, freq=2000, gain_db=-6)
+    assert got[-1][1] == EqPoint(2000, -6)
+
+
+def test_master_curve_keeps_freq(qapp):
+    w = MasterStripWidget()
+    assert w.eq.drag_freq is False
+    w.eq.move_point(0, freq=500, gain_db=-60)
+    assert w.eq.points[0].freq == 100 and w.eq.points[0].gain_db == -60
+
+
+def test_gain_clamped_to_range(qapp):
+    w = EqCurveWidget(drag_freq=True)
+    w.set_points([EqPoint(100, 0), EqPoint(1000, 0), EqPoint(8000, 0)])
+    w.move_point(2, freq=8000, gain_db=-40)
+    assert w.points[2].gain_db == -15
+
+
+def test_strip_widget_smoke(qapp):
+    w = StripWidget("kick")
+    w.update_from(StripState("kick", on=False))
+    w.show_hit(3.25)                      # beat 3, second 16th -> cell 9
+    assert w.step_lit(9) is True
+    w.show_hit(1.0)                       # new bar clears the old one
+    assert w.step_lit(9) is False and w.step_lit(0) is True
+
+
+def test_strip_widget_signals(qapp):
+    w = StripWidget("kick")
+    toggled, fx = [], []
+    w.toggled.connect(toggled.append)
+    w.fx_edited.connect(lambda n, chain: fx.append(chain))
+    w.on_button.click()
+    w.add_fx("lpf")
+    assert toggled == ["kick"]
+    assert fx[-1] == [{"name": "lpf", "params": {"cutoff": 100}}]
+
+
+def test_master_widget_update(qapp):
+    w = MasterStripWidget()
+    w.update_from(MasterState(volume=0.5, low_db=-60, cue=True))
+    assert w.cue_button.isChecked() and w.eq.points[0].gain_db == -60
