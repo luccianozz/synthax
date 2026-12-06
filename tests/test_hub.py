@@ -442,3 +442,62 @@ def test_scene_cancels_pad_pending_on_the_same_beat(hub_with_link):   # review #
     timers[1]()                                             # scene fires first
     timers[0]()                                             # pad timer fires after: must be cancelled
     assert hub.state.strips["kick"].on is True and hub.scheduler.pending == {}
+
+
+# ---- M9 Task 2: loopback audio ----
+
+def _frame(rms=(0.3, 0.4), peak=0.5, clip=False):
+    from hybrid.audio_monitor import AudioFrame
+    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], rate=48000, dropped=0)
+
+
+def test_real_levels_when_audio_alive(hub):
+    class Fake:
+        alive = True
+        opens = 0
+        def open(self):
+            self.opens += 1; return True
+        def read(self):
+            return _frame()
+        def close(self):
+            pass
+    hub.audio = Fake()
+    got, frames = [], []
+    hub.levels.connect(got.append)
+    hub.audio_frame.connect(frames.append)
+    hub.tick()
+    assert got[-1]["deck1"] == 0.4 and got[-1]["real_master"] is False and hub.loopback
+    assert frames[-1].rms == (0.3, 0.4)
+
+
+def test_clip_comes_from_the_loopback_when_alive(hub):
+    class Fake:
+        alive = True
+        def open(self):
+            return True
+        def read(self):
+            return _frame(peak=0.995, clip=True)
+        def close(self):
+            pass
+    hub.audio = Fake()
+    hub.tick()
+    assert hub.last_clip is True
+
+
+def test_audio_dies_falls_back_and_retries(hub):            # Review Focus 2
+    class Fake:
+        alive = False
+        opens = 0
+        def open(self):
+            self.opens += 1; return False
+        def read(self):
+            return None
+        def close(self):
+            pass
+    hub.audio = Fake()
+    hub._last_audio_try = -10
+    frames = []
+    hub.audio_frame.connect(frames.append)
+    hub.tick()
+    hub.tick()
+    assert hub.audio.opens == 1 and not hub.loopback and frames[-1] is None

@@ -20,6 +20,7 @@ from math import pi, sin
 
 CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
+AUDIO_RETRY_SECONDS = 5
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
 MASTER_FIELDS = ("volume", "low", "mid", "high", "cue", "cue_level", "xf")   # /mix/master order
@@ -37,17 +38,20 @@ class Hub(QObject):
     sonic_pi_error = Signal(str)        # last Sonic Pi runtime error; "" when cleared
     pending_changed = Signal(dict)      # strip name -> Link beat a quantized change lands on
     scenes_changed = Signal()
+    audio_frame = Signal(object)        # AudioFrame from the loopback, or None when there is none
 
     _midi_in = Signal(object)           # marshal MIDI and OSC threads onto the Qt thread
     _osc_in = Signal(str, list)
 
-    def __init__(self, state, send, mixes_root=Path("mixes"), link=None, osc_port=HUB_PORT, flush=None):
+    def __init__(self, state, send, mixes_root=Path("mixes"), link=None, osc_port=HUB_PORT, flush=None, audio=None):
         super().__init__()
         self.state = state
         self.send = send
         self.flush = flush       # sender flush (rate-limited OSC), called every tick
         self.mixes_root = Path(mixes_root)
         self.link = link
+        self.audio = audio              # AudioMonitor over BlackHole, optional
+        self._last_audio_try = 0.0
         self.scheduler = Scheduler(link)
         self.phrase = PhraseCounter()
         self.scene_quantize = "bar"     # or "phrase"
@@ -218,8 +222,13 @@ class Hub(QObject):
                 self.centre_tempo()      # the hub often starts before Link has joined the session
             self.clock.emit(snap)
         master = sum(self._levels.values()) * self.state.master.volume
-        out = dict(self._levels, master=master)
+        out = dict(self._levels, master=master, real_master=False)
         self.last_clip = master > 1.0
+        frame = self._read_audio()
+        if frame:
+            out["deck1"] = max(frame.rms)
+            self.last_clip = frame.clip
+        self.audio_frame.emit(frame)
         self.levels.emit(out)
         self.clip.emit(self.last_clip)
         self._levels = {k: v * METER_DECAY for k, v in self._levels.items()}
@@ -233,6 +242,25 @@ class Hub(QObject):
             err = self.spider_log.poll()
             if err:
                 self.sonic_pi_error.emit(err)
+
+    @property
+    def loopback(self) -> bool:
+        return bool(self.audio and self.audio.alive)
+
+    def _read_audio(self):
+        """The loopback's latest frame, or None; a dead monitor is reopened every 5 s."""
+        if not self.audio:
+            return None
+        if not self.audio.alive:
+            if time.monotonic() - self._last_audio_try >= AUDIO_RETRY_SECONDS:
+                self._last_audio_try = time.monotonic()
+                self.audio.open()
+            if not self.audio.alive:
+                return None
+        try:
+            return self.audio.read()
+        except Exception:
+            return None
 
     def check_controller(self):
         self._last_check = time.monotonic()
@@ -270,6 +298,8 @@ class Hub(QObject):
             self._server.server_close()
             self._server = None
         self._close_port()
+        if self.audio:
+            self.audio.close()
         self.saver.flush()
 
     # ---- internals -------------------------------------------------------
