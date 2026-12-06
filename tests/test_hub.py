@@ -125,3 +125,8 @@ def test_tick_flushes_sender(qapp, tmp_path):
     h = Hub(MixerState(), send=lambda a, b: None, mixes_root=tmp_path, flush=lambda: flushed.append(1), osc_port=0)
     h.tick()
     assert flushed == [1]
+
+
+def test_osc_handler_returns_nothing(hub):
+    # python-osc 1.10 sends a handler's return value back as a reply; a bool breaks it
+    assert hub._on_osc("/hub/song", "x") is None

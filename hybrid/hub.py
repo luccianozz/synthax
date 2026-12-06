@@ -165,7 +165,7 @@ class Hub(QObject):
     def start(self):
         self.check_controller()
         d = dispatcher.Dispatcher()
-        d.set_default_handler(lambda addr, *args: self._osc_in.emit(addr, list(args)))
+        d.set_default_handler(self._on_osc)
         self._server = osc_server.ThreadingOSCUDPServer(("127.0.0.1", self.osc_port), d)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
@@ -178,6 +178,10 @@ class Hub(QObject):
         self.saver.flush()
 
     # ---- internals -------------------------------------------------------
+
+    def _on_osc(self, addr, *args):
+        # Must return None: python-osc 1.10 sends a return value back as a reply.
+        self._osc_in.emit(addr, list(args))
 
     def _on_midi(self, msg):
         a = self.decoder.feed(msg)
