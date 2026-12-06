@@ -34,3 +34,10 @@ def test_register_keeps_settings_and_follows_new_order():
     assert m.strips["sub"].volume == 0.3
     assert "hat" in m.strips              # kept, not shown
     assert m.strip_at(0).name == "sub" and m.strip_at(5) is None
+
+
+def test_db_to_knob_inverts_knob_to_db():
+    from hybrid.state import db_to_knob
+    for v in (0.1, 0.25, 0.5, 0.75, 1.0):
+        assert abs(db_to_knob(knob_to_db(v)) - v) < 1e-9
+    assert db_to_knob(-60) < 0.02

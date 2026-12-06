@@ -10,6 +10,13 @@ def knob_to_db(v: float) -> float:
     return 12 * (v - 0.5)
 
 
+def db_to_knob(db: float) -> float:
+    """Inverse of knob_to_db, so screen dB edits can be compared with knob positions."""
+    if db <= 0:
+        return 10 ** (db / 40) / 2
+    return 0.5 + db / 12
+
+
 @dataclass
 class EqPoint:
     freq: float

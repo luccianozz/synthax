@@ -1,0 +1,97 @@
+from hybrid.midi_map import Action
+from hybrid.mixfile import load_mix, mix_path
+
+
+def test_deck2_fader_sends_master(hub, sent):
+    hub.handle_action(Action("master_volume", None, 0.7))
+    assert sent[-1] == ("/mix/master", [0.7, 0, 0, 0, 0, 0.8])
+
+
+def test_master_eq_uses_knob_curve(hub, sent):
+    hub.handle_action(Action("master_eq", "low", 0.0))
+    assert sent[-1][1][1] == -60
+
+
+def test_cue_before_fader_keeps_sonic_pi_volume(hub, sent):
+    hub.handle_action(Action("cue", None, 1.0))
+    assert sent[-1] == ("/mix/master", [-1, 0, 0, 0, 1, 0.8])   # -1 = leave volume as is
+
+
+def test_pad_toggles_strip_by_order(hub, sent):
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.handle_osc("/hub/register", ["sub", 1])
+    hub.handle_action(Action("pad", 1, 1.0))
+    assert hub.state.strips["sub"].on is False
+    assert sent[-1] == ("/mix/strip", ["sub", 0, 0.8, 100, 0, 1000, 0, 8000, 0])
+
+
+def test_register_resends_full_strip_state(hub, sent):   # Review Focus 3
+    hub.state.register(["kick"])
+    hub.state.strips["kick"].volume = 0.3
+    hub.handle_osc("/hub/register", ["kick", 0])
+    assert ("/mix/strip", ["kick", 1, 0.3, 100, 0, 1000, 0, 8000, 0]) in sent
+    assert any(a == "/mix/fx" for a, _ in sent)
+    assert not any(a == "/mix/master" for a, _ in sent)    # master not known yet: don't silence
+
+
+def test_master_resent_on_register_once_known(hub, sent):
+    hub.handle_action(Action("master_volume", None, 0.6))
+    sent.clear()
+    hub.handle_osc("/hub/register", ["kick", 0])
+    assert ("/mix/master", [0.6, 0, 0, 0, 0, 0.8]) in sent
+
+
+def test_screen_edit_blocks_hardware_until_pickup(hub):
+    hub.screen_edit(lambda s: setattr(s.master, "volume", 0.9), soft_keys=["master_volume"])
+    hub.handle_action(Action("master_volume", None, 0.2))
+    assert hub.state.master.volume == 0.9
+    hub.handle_action(Action("master_volume", None, 0.9))
+    hub.handle_action(Action("master_volume", None, 0.5))
+    assert hub.state.master.volume == 0.5
+
+
+def test_song_switch_loads_mix_file_and_saves(hub, tmp_path):
+    hub.handle_osc("/hub/song", ["deep_minimal"])
+    assert hub.song == "deep_minimal"
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.screen_edit(lambda s: setattr(s.strips["kick"], "volume", 0.4))
+    hub.saver.flush()
+    assert load_mix(mix_path("deep_minimal", tmp_path)).strips["kick"].volume == 0.4
+
+
+def test_new_run_resets_order_keeps_settings(hub):          # Review Focus 4
+    hub.handle_osc("/hub/song", ["s"])
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.handle_osc("/hub/register", ["hat", 1])
+    hub.state.strips["hat"].volume = 0.2
+    hub.handle_osc("/hub/song", ["s"])                       # Run pressed again
+    hub.handle_osc("/hub/register", ["hat", 0])
+    assert hub.state.order == ["hat"]
+    assert hub.state.strips["hat"].volume == 0.2
+
+
+def test_hits_feed_meters_and_clip(hub):
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.state.master.volume = 1.0
+    for _ in range(3):
+        hub.handle_osc("/hub/hit", ["kick", 1.5])
+    hub.tick()
+    assert hub.last_clip is True
+
+
+def test_missing_controller_does_not_raise(monkeypatch, hub):   # Review Focus 1
+    monkeypatch.setattr("mido.get_input_names", lambda: [])
+    hub.start()
+    hub.tick()
+    assert hub.controller_connected is False
+
+
+def test_controller_unplugged_mid_set(monkeypatch, hub):
+    names = ["DDJ-400"]
+    monkeypatch.setattr("mido.get_input_names", lambda: names)
+    monkeypatch.setattr("mido.open_input", lambda name, callback: type("P", (), {"close": lambda self: None})())
+    hub.start()
+    assert hub.controller_connected is True
+    names.clear()
+    hub.check_controller()
+    assert hub.controller_connected is False
