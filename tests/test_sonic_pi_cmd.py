@@ -1,6 +1,21 @@
+import socket
 from pathlib import Path
 
+import pytest
+
 from hybrid.sonic_pi_cmd import SonicPiCommand, read_port_and_token
+
+
+@pytest.fixture
+def live_log(tmp_path):
+    """A gui.log naming a port that something really listens on (us)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    p = tmp_path / "gui.log"
+    p.write_text(boot(port, 99))
+    yield p, port
+    sock.close()
 
 BOOT = """[21:53:13.450] [API] [INFO ] : daemon_stdout: {a}
 [21:53:13.450] [API] [INFO ] : daemon_stdout: {b}
@@ -28,19 +43,17 @@ def test_missing_or_unparseable_log_is_unreachable(tmp_path):     # Review Focus
     assert SonicPiCommand(gui_log=tmp_path / "bad.log", send=lambda *a: None).reachable() is False
 
 
-def test_run_code_sends_token_and_code(tmp_path):
-    p = tmp_path / "gui.log"
-    p.write_text(boot(33737, 99))
+def test_run_code_sends_token_and_code(live_log):
+    p, port = live_log
     sent = []
     c = SonicPiCommand(gui_log=p, send=lambda port, addr, args: sent.append((port, addr, args)))
     assert c.run_code("play 60") is True
-    assert sent == [(33737, "/run-code", [99, "play 60"])]
-    assert c.stop_all() is True and sent[-1] == (33737, "/stop-all-jobs", [99])
+    assert sent == [(port, "/run-code", [99, "play 60"])]
+    assert c.stop_all() is True and sent[-1] == (port, "/stop-all-jobs", [99])
 
 
-def test_run_file_sends_file_text(tmp_path):
-    p = tmp_path / "gui.log"
-    p.write_text(boot(33737, 99))
+def test_run_file_sends_file_text(live_log, tmp_path):
+    p, port = live_log
     song = tmp_path / "s.rb"
     song.write_text("song :s\n")
     sent = []
@@ -48,18 +61,16 @@ def test_run_file_sends_file_text(tmp_path):
     assert c.run_file(song) is True and sent[-1] == ("/run-code", [99, "song :s\n"])
 
 
-def test_send_error_returns_false(tmp_path):
-    p = tmp_path / "gui.log"
-    p.write_text(boot(33737, 99))
+def test_send_error_returns_false(live_log):
+    p, port = live_log
 
     def boom(*a):
         raise OSError("no route")
     assert SonicPiCommand(gui_log=p, send=boom).run_code("x") is False
 
 
-def test_record_stop_creates_dir_and_saves(tmp_path):            # Review Focus 5
-    p = tmp_path / "gui.log"
-    p.write_text(boot(33737, 99))
+def test_record_stop_creates_dir_and_saves(live_log, tmp_path):   # Review Focus 5
+    p, port = live_log
     sent = []
     c = SonicPiCommand(gui_log=p, send=lambda port, addr, args: sent.append((addr, args)))
     assert c.record_start() is True and sent[-1][1][1] == "recording_start"
@@ -83,9 +94,8 @@ def test_unreachable_when_nothing_listens_on_the_port(tmp_path):    # review #3
         s.close()
 
 
-def test_record_stop_mkdir_failure_still_stops_recording(tmp_path):   # review #4
-    p = tmp_path / "gui.log"
-    p.write_text(boot(33737, 99))
+def test_record_stop_mkdir_failure_still_stops_recording(live_log, tmp_path):   # review #4
+    p, port = live_log
     blocker = tmp_path / "sets"
     blocker.write_text("not a dir")
     sent = []
