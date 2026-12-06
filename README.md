@@ -92,7 +92,7 @@ end
 Things to know:
 
 - **Lights**: the hub drives deck 2's pad and CUE lights and refreshes them every 2 s, so they always show the mixer's state while it runs.
-- **Beat FX** turning on, off or changing type lands at each strip's next loop pass (the kick: within a beat; the demo's drone: up to 32 beats); the wet amount and echo length change at once. M7 removes that wait.
+- **Strips are channel strips**: the mixer chain around each loop is built once per Run and lives with the loop (M7), so mute, fader, EQ and beat FX act instantly, tails included. Effects you add from the window ("+ add fx") are rebuilt each loop pass, so adding or removing one lands at the strip's next pass.
 - **Tempo**: never step the Link tempo in one jump (e.g. from code): Sonic Pi's loops throw "thread got too far behind time" and die. The slider is gradual and safe.
 - **After a mixer restart**, Sonic Pi keeps its last master volume until deck 2's fader moves. The window's error label shows Sonic Pi runtime errors; a successful Run clears it.
 - **Don't `define :song` or `:strip`** in your own buffers: a Sonic Pi `define` replaces the library function for every buffer until Sonic Pi restarts. (The library avoids `mix` for this reason: your techno toolkit defines it.)
