@@ -344,3 +344,70 @@ def test_outside_tempo_change_rearms_slider(hub_with_link):
     n = len(link.set_calls)
     hub.handle_action(Action("tempo", None, 0.76))
     assert len(link.set_calls) == n and hub.tempo_centre == 124
+
+
+# ---- M8 Task 3: scenes ----
+
+def test_scene_recall_is_quantized_to_bar_and_applies(hub_with_link, sent):
+    hub, link = hub_with_link
+    link.beat = 69.3
+    hub.start()
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.state.strips["kick"].on = False
+    hub.save_scene(0, "quiet")
+    hub.state.strips["kick"].on = True
+    timers = []
+    hub.scheduler.timer_factory = lambda ms, fn: timers.append(fn)
+    sent.clear()
+    hub.handle_action(Action("scene", 0, 1.0))
+    assert hub.scheduler.pending == {"scene": 72.0}
+    timers[-1]()
+    assert hub.state.strips["kick"].on is False
+    assert ("/mix/strip", ["kick", 0, 0.8, 100, 0, 1000, 0, 8000, 0]) in sent
+    assert any(a == "/mix/fx_master" for a, _ in sent) and hub.fx_known
+
+
+def test_scene_wins_over_pending_pad(hub_with_link):      # Review Focus 3
+    hub, link = hub_with_link
+    link.beat = 69.3
+    hub.start()
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.save_scene(1, "loud")                               # kick on
+    timers = []
+    hub.scheduler.timer_factory = lambda ms, fn: timers.append(fn)
+    hub.handle_action(Action("pad", 0, 1.0))                # pending: kick -> off at beat 70
+    hub.handle_action(Action("scene", 1, 1.0))              # scene at bar 72: kick on
+    for fn in timers:
+        fn()
+    assert hub.state.strips["kick"].on is True
+
+
+def test_scene_save_from_pad_hold_and_rename(hub):
+    seen = []
+    hub.scenes_changed.connect(lambda: seen.append(1))
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.handle_action(Action("scene_save", 4, 1.0))
+    assert hub.state.scenes[4]["name"] == "scene 5" and seen
+    hub.rename_scene(4, "drop")
+    hub.handle_action(Action("scene_save", 4, 1.0))         # re-save keeps the name
+    assert hub.state.scenes[4]["name"] == "drop"
+
+
+def test_scene_recall_of_empty_slot_does_nothing(hub_with_link):
+    hub, link = hub_with_link
+    hub.start()
+    hub.handle_action(Action("scene", 7, 1.0))
+    assert hub.scheduler.pending == {}
+
+
+def test_scene_quantize_phrase(hub_with_link):
+    hub, link = hub_with_link
+    link.beat = 69.3                                        # bar 17
+    hub.start()
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.save_scene(0)
+    hub.phrase.mark_start(16)                               # phrases start at bar 16: next is bar 32
+    hub.scene_quantize = "phrase"
+    hub.scheduler.timer_factory = lambda ms, fn: None
+    hub.handle_action(Action("scene", 0, 1.0))
+    assert hub.scheduler.pending == {"scene": 128.0}

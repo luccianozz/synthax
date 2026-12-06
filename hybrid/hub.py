@@ -12,7 +12,9 @@ from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
 from hybrid.osc_proto import HUB_PORT, KEEP, fx_master_msg, fx_msg, master_msg, strip_msg
 from hybrid.sonic_pi_log import SonicPiLog
+from hybrid.phrase import PhraseCounter
 from hybrid.quantize import HIT_OFFSET_BEATS, Scheduler, next_bar, next_beat
+from hybrid.scenes import apply as apply_scene, snapshot
 from hybrid.state import FX_BEATS, SoftTakeover, db_to_knob, knob_to_db
 from math import pi, sin
 
@@ -34,6 +36,7 @@ class Hub(QObject):
     controller = Signal(bool)
     sonic_pi_error = Signal(str)        # last Sonic Pi runtime error; "" when cleared
     pending_changed = Signal(dict)      # strip name -> Link beat a quantized change lands on
+    scenes_changed = Signal()
 
     _midi_in = Signal(object)           # marshal MIDI and OSC threads onto the Qt thread
     _osc_in = Signal(str, list)
@@ -46,6 +49,8 @@ class Hub(QObject):
         self.mixes_root = Path(mixes_root)
         self.link = link
         self.scheduler = Scheduler(link)
+        self.phrase = PhraseCounter()
+        self.scene_quantize = "bar"     # or "phrase"
         self.scheduler.on_change = self.pending_changed.emit
         self.osc_port = osc_port
         self.song = None
@@ -111,6 +116,10 @@ class Hub(QObject):
         elif a.kind == "fx_level":
             m.fx_mix = a.value
             self._fx_changed()
+        elif a.kind == "scene":
+            self.recall_scene(a.target)
+        elif a.kind == "scene_save":
+            self.save_scene(a.target)
         elif a.kind == "fx_beat":
             i = FX_BEATS.index(m.fx_beats) if m.fx_beats in FX_BEATS else 2
             m.fx_beats = FX_BEATS[max(0, min(len(FX_BEATS) - 1, i + a.target))]
@@ -293,6 +302,44 @@ class Hub(QObject):
     def _master_msg(self):
         addr, args = master_msg(self.state.master)
         return addr, [v if f in self.known else KEEP for f, v in zip(MASTER_FIELDS, args)]
+
+    # ---- scenes ----------------------------------------------------------
+
+    def recall_scene(self, i: int):
+        """Apply scene i on the next bar (or phrase). A later intention than a pending pad."""
+        if i not in self.state.scenes:
+            return
+        beat = self.link.read().beat if self.link else 0.0
+        if self.scene_quantize == "phrase":
+            bar = int(beat // 4)
+            n, left = self.phrase.position(bar)
+            at = float((bar + left + 1) * 4)
+        else:
+            at = next_bar(beat)
+        self.scheduler.schedule("scene", at, lambda i=i: self._apply_scene(i))
+
+    def save_scene(self, i: int, name=None):
+        if name is None:
+            name = self.state.scenes.get(i, {}).get("name") or f"scene {i + 1}"
+        self.state.scenes[i] = snapshot(self.state, name)
+        self._changed()
+        self.scenes_changed.emit()
+
+    def rename_scene(self, i: int, name: str):
+        if i in self.state.scenes:
+            self.state.scenes[i]["name"] = name
+            self._changed()
+            self.scenes_changed.emit()
+
+    def _apply_scene(self, i):
+        scene = self.state.scenes.get(i)
+        if not scene:
+            return
+        for name in apply_scene(self.state, scene):
+            s = self.state.strips[name]
+            self.send(*strip_msg(s))
+            self.send(*fx_msg(s))
+        self._fx_changed()
 
     def centre_tempo(self):
         """Make the slider's centre the current Link tempo. The slider is re-armed:
