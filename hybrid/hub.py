@@ -78,6 +78,7 @@ class Hub(QObject):
         self._ramping = False
         self._deck1_clip_until = 0.0
         self._mix_clip_until = 0.0
+        self._master_clip_until = 0.0
         self._last_hit_t = 0.0          # M12: Sonic Pi counts as playing for HIT_RECENT_SECONDS after a hit
         self.fx_known = False           # beat FX values seen from hardware/screen; before that, never sent
         # Master fields the hub has a real value for (hardware or screen). Others go
@@ -219,12 +220,13 @@ class Hub(QObject):
             self._inspector_dirty = True
         elif addr == "/hub/hit":
             name, amp = str(args[0]), float(args[1])
-            self._last_hit_t = time.monotonic()
             s = self.state.strips.get(name)
             if not s:
                 return
             gain = 10 ** (max(self.state.master.low_db, self.state.master.mid_db, self.state.master.high_db, 0) / 20)
             level = amp * (s.volume if s.on else 0) * gain
+            if level * self.state.master.volume * self.state.master.xf > 0:
+                self._last_hit_t = time.monotonic()    # sound should reach the speakers (and the loopback)
             self._levels[name] = max(self._levels.get(name, 0), level)
             if self.link:
                 beat = self.link.read().beat + HIT_OFFSET_BEATS
@@ -279,10 +281,13 @@ class Hub(QObject):
         estimate = sum(self._levels.values()) * self.state.master.volume
         frame = self._read_audio()
         sonic = frame.sonic if frame else None
-        real = bool(sonic and not sonic.silent)     # Sonic Pi's own pair in the loopback (M12)
+        # Sonic Pi's own pair in the loopback (M12); silence only means a fault while it should be playing
+        real = bool(sonic and not (sonic.silent and self.sonic_playing()))
         out = dict(self._levels, master=max(sonic.rms) if real else estimate, master_real=real,
                    sonic_playing=self.sonic_playing())
-        self.last_clip = sonic.clip if real else estimate > 1.0
+        if real and sonic.clip:
+            self._master_clip_until = time.monotonic() + CLIP_HOLD_SECONDS
+        self.last_clip = time.monotonic() < self._master_clip_until if real else estimate > 1.0
         if frame and not frame.silent:
             out["deck1"] = max(frame.rms)
             if frame.clip:

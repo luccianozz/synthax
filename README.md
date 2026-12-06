@@ -112,16 +112,7 @@ stay estimates. Setup, once:
    Speakers** first (clock), then **BlackHole 16ch** with drift correction.
 5. `~/.sonic-pi/config/v5-audio-settings.toml`: `sound_card_name = "Sonic Pi Out"`,
    `sound_card_sample_rate = 44100`, `num_outputs = 8`.
-6. `~/.sonic-pi/config/init.rb`, after the `run_file` line:
-
-   ```ruby
-   in_thread do
-     sleep 2
-     $__mix_loop_out = __mix_loop_out_for(File.read(File.expand_path("~/.sonic-pi/config/v5-audio-settings.toml"))[/^sound_card_name\s*=\s*"([^"]*)"/, 1])
-   end
-   ```
-
-7. Quit Sonic Pi, open it again, switch Link on, Run your song.
+6. Quit Sonic Pi, open it again, switch Link on, Run your song.
 
 **With or without the controller:** `python3 -m hybrid.sonic_pi_audio ddj` or `laptop`
 switches Sonic Pi between the two aggregates (Sonic Pi Out does not start without the
@@ -131,8 +122,9 @@ Pi then fails to boot, a failed boot left its audio server running: run
 `pkill -f "Sonic Pi - SuperSonic"` and open it again.
 
 The top bar says which side is missing: "deck 1 silent" (PC MASTER OUT / Mac output),
-"Sonic Pi silent" (only while Sonic Pi is playing: check the aggregate and the init.rb
-line). An idle Sonic Pi is not a fault.
+"Sonic Pi silent" (only while strips play with the deck 2 fader and crossfader open: check
+the aggregate). An idle or faded-out Sonic Pi is not a fault. `strip.rb` reads which
+aggregate Sonic Pi runs on from the toml once per boot, so restart Sonic Pi after switching.
 
 **Tempo:** with LINK on, Rekordbox keeps a newly loaded track at the session tempo. Type
 the track's BPM in the mixer's top-bar box and click **Set**: the session glides there

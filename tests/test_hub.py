@@ -753,7 +753,8 @@ def test_sonic_silent_only_counts_while_hits_arrive(hub):         # Review Focus
     got = []; hub.levels.connect(got.append)
     hub.tick()
     assert hub.sonic_playing() is False and got[-1]["sonic_playing"] is False
-    assert got[-1]["master_real"] is False and got[-1]["master"] == 0
+    assert got[-1]["master_real"] is True and got[-1]["master"] == 0     # idle: a real zero, not a fault
+    hub.state.master.volume = 1.0                                     # fader up: hits mean sound is expected
     hub.handle_osc("/hub/register", ["kick", 0]); hub.handle_osc("/hub/hit", ["kick", 0.5])
     hub.tick()
     assert hub.sonic_playing() is True and got[-1]["sonic_playing"] is True and got[-1]["master_real"] is False
@@ -765,3 +766,32 @@ def test_frame_without_sonic_keeps_m9_behaviour(hub):
     hub.levels.connect(got.append); hub.clip.connect(lambda on, est: clips.append((on, est)))
     hub.tick()
     assert got[-1]["deck1"] == 0.4 and got[-1]["master_real"] is False and got[-1]["mix_clip"] is False and clips[-1][1] is True
+
+
+def test_muted_sonic_pi_is_not_a_fault(hub):                       # review I1: fader/crossfader down while strips play
+    hub.state.master.volume = 0.0                                     # deck 2 fader down
+    hub.handle_osc("/hub/register", ["kick", 0]); hub.handle_osc("/hub/hit", ["kick", 0.5])
+    _hub_with_frame(hub, _frame(sonic=dict(rms=(0.0, 0.0), peak=0.0, clip=False, silent=True)))
+    got, clips = [], []
+    hub.levels.connect(got.append); hub.clip.connect(lambda on, est: clips.append((on, est)))
+    hub.tick()
+    assert hub.sonic_playing() is False and got[-1]["master_real"] is True and got[-1]["master"] == 0.0
+    hub.state.master.volume, hub.state.master.xf = 1.0, 0.0           # fader up, crossfader on deck 1
+    hub.handle_osc("/hub/hit", ["kick", 0.5])
+    hub.tick()
+    assert hub.sonic_playing() is False and got[-1]["master_real"] is True
+
+
+def test_real_master_clip_is_held(hub):                             # review I2
+    hub.handle_osc("/hub/register", ["kick", 0]); hub.handle_osc("/hub/hit", ["kick", 0.1])
+    frames = [_frame(sonic=dict(rms=(0.9, 0.9), peak=0.995, clip=True, silent=False)),
+              _frame(sonic=dict(rms=(0.5, 0.5), peak=0.5, clip=False, silent=False))]
+    class Fake:
+        alive = True
+        def open(self): return True
+        def read(self): return frames.pop(0) if len(frames) > 1 else frames[0]
+        def close(self): pass
+    hub.audio = Fake()
+    clips = []; hub.clip.connect(lambda on, est: clips.append((on, est)))
+    hub.tick(); hub.tick()
+    assert clips == [(True, False), (True, False)]                   # the next quiet tick still shows it

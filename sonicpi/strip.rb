@@ -328,10 +328,20 @@ end
 # M12: a post-fader copy of everything to the loopback (BlackHole 3-4), outermost so it is
 # what the speakers get. Only when init.rb set $__mix_loop_out from the audio device: an
 # output above num_outputs would write to an internal bus.
-$__mix_loop_out ||= nil
 MIX_LOOP_OUTS = { "Sonic Pi Out" => 7, "Sonic Pi Laptop" => 5 }   # the aggregates' BlackHole 3-4
+MIX_AUDIO_TOML = File.expand_path("~/.sonic-pi/config/v5-audio-settings.toml")
 
 def __mix_loop_out_for(sound_card_name) = MIX_LOOP_OUTS[sound_card_name.to_s]
+
+def __mix_loop_out_from(toml)
+  __mix_loop_out_for(File.read(toml)[/^sound_card_name\s*=\s*"([^"]*)"/, 1])
+rescue StandardError
+  nil
+end
+
+# Read once per boot (init.rb loads this file): a later run_file keeps it, so switching
+# the toml takes effect only with the Sonic Pi restart that switches the device too.
+$__mix_loop_out = __mix_loop_out_from(MIX_AUDIO_TOML) unless defined?($__mix_loop_out)
 
 def __mix_base_specs(name)
   st = $__mix_strips[name] || __mix_strip_defaults

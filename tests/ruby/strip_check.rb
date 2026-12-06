@@ -13,6 +13,7 @@ def control(node, **opts)
   $controlled << [node, opts]
 end
 
+$__mix_loop_out = nil   # M12: keep strip.rb from reading the machine's Sonic Pi audio config
 load File.expand_path("../../sonicpi/strip.rb", __dir__)
 $link_beat = 0.0   # M11: Link stubs, needed as soon as song() runs
 def __mix_link_beat_now = $link_beat         # real-time Link beat, replaced for the checks
@@ -344,3 +345,14 @@ raise "level still right after it" unless specs[1][0] == :m_level
 raise "loop out from device name" unless __mix_loop_out_for("Sonic Pi Out") == 7 && __mix_loop_out_for("Sonic Pi Laptop") == 5 && __mix_loop_out_for("DDJ-400 Audio Out").nil?
 $__mix_loop_out = nil
 puts "m12 ok"
+# review I3: strip.rb reads the loop out from the toml itself (no init.rb race)
+require "tmpdir"
+Dir.mktmpdir do |d|
+  t = File.join(d, "v5-audio-settings.toml")
+  File.write(t, "# sound_card_name = \"x\"\nsound_card_name = \"Sonic Pi Out\"\nnum_outputs = 8\n")
+  raise "loop out from toml" unless __mix_loop_out_from(t) == 7
+  File.write(t, "sound_card_name = \"DDJ-400 Audio Out\"\n")
+  raise "other device: no copy" unless __mix_loop_out_from(t).nil?
+  raise "missing toml: no copy" unless __mix_loop_out_from(File.join(d, "nope.toml")).nil?
+end
+puts "m12 review ok"
