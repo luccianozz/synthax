@@ -3,7 +3,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-ROW_H = 18
+ROW_H = 14                # fixed: with many strips the window scrolls the timeline instead
 LABEL_W = 70
 TOP = 16                  # room for the bar numbers and the "bar N" tag
 PHRASE_BARS = 16
@@ -16,17 +16,14 @@ class TimelineWidget(QWidget):
         super().__init__()
         self._rows: list[tuple[str, list]] = []
         self._pos: int | None = None
-        self.setMinimumHeight(TOP + 14)         # rows shrink to fit: the window must stay laptop-sized
-        self.setMaximumHeight(140)
+        self.setMinimumHeight(TOP + ROW_H)
 
     def sizeHint(self):
         return QSize(400, TOP + ROW_H * max(1, len(self._rows)))
 
-    def _row_h(self):
-        return min(ROW_H, (self.height() - TOP) / max(1, len(self._rows)))
-
     def set_blocks(self, order, blocks):
         self._rows = [(n, list(blocks.get(n, []))) for n in order]
+        self.setMinimumHeight(TOP + ROW_H * max(1, len(self._rows)))
         self.updateGeometry()
         self.update()
 
@@ -50,30 +47,46 @@ class TimelineWidget(QWidget):
             return 1
         return self._pos - n * 3 // 4
 
+    def _x(self):
+        n, first = self.span(), self.first_bar()
+        bw = max(1, self.width() - LABEL_W) / n
+        return lambda bar: LABEL_W + (bar - first) * bw
+
+    def _blocks(self):
+        """(rect, playhead inside) per drawn block, clipped to the bar area (never over the names)."""
+        x, area = self._x(), QRectF(LABEL_W, 0, max(0, self.width() - LABEL_W), self.height())
+        last = self.first_bar() + self.span()
+        out = []
+        for i, (_, blocks) in enumerate(self._rows):
+            y = TOP + i * ROW_H
+            for f, t in blocks or [(1, None)]:
+                end = t if t is not None else last
+                r = QRectF(x(f), y + 2, x(end + 1) - x(f), ROW_H - 4).intersected(area)
+                if not r.isEmpty():
+                    out.append((r, self._pos is not None and f <= self._pos <= end))
+        return out
+
+    def block_rects(self):
+        return [r for r, _ in self._blocks()]
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        w = max(1, self.width() - LABEL_W)
         n, first = self.span(), self.first_bar()
-        bw = w / n
-        x = lambda bar: LABEL_W + (bar - first) * bw
+        x = self._x()
         for b in range(first, first + n + 1):
             if (b - 1) % PHRASE_BARS == 0:
                 p.setPen(QPen(PHRASE if b > 1 else GRID, 1))
                 p.drawLine(int(x(b)), TOP - 4, int(x(b)), self.height())
                 p.setPen(QPen(PHRASE))
                 p.drawText(int(x(b)) + 2, 12, str(b))
-        rh = self._row_h()
-        for i, (name, blocks) in enumerate(self._rows):
-            y = TOP + i * rh
-            p.setPen(QPen(QColor("#ddd")))
-            p.drawText(QRectF(0, y, LABEL_W - 6, rh), Qt.AlignRight | Qt.AlignVCenter, name)
-            for f, t in blocks or [(1, None)]:
-                end = t if t is not None else first + n
-                inside = self._pos is not None and f <= self._pos <= end
-                p.setPen(Qt.NoPen)
-                p.setBrush(INSIDE if inside else OUTSIDE)
-                p.drawRoundedRect(QRectF(x(f), y + 2, x(end + 1) - x(f), rh - 4), 3, 3)
+        p.setPen(QPen(QColor("#ddd")))
+        for i, (name, _) in enumerate(self._rows):
+            p.drawText(QRectF(0, TOP + i * ROW_H, LABEL_W - 6, ROW_H), Qt.AlignRight | Qt.AlignVCenter, name)
+        p.setPen(Qt.NoPen)
+        for r, inside in self._blocks():
+            p.setBrush(INSIDE if inside else OUTSIDE)
+            p.drawRoundedRect(r, 3, 3)
         if self._pos is not None:
             p.setPen(QPen(PLAYHEAD, 1))
             px = int(x(self._pos))

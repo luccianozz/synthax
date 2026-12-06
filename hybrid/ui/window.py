@@ -1,13 +1,15 @@
 """Main mixer window: top bar, deck 1 panel, one strip per loop, master strip."""
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QApplication, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from hybrid.midi_map import Action
 from hybrid.songs import default_dirs, list_songs
 from hybrid.sonic_pi_cmd import SonicPiCommand
 from hybrid.ui.inspector import InspectorPanel
-from hybrid.ui.timeline import TimelineWidget
+from hybrid.ui.timeline import ROW_H as TIMELINE_ROW_H, TOP as TIMELINE_TOP, TimelineWidget
+
+TIMELINE_MIN_H = TIMELINE_TOP + TIMELINE_ROW_H
 from hybrid.ui.scenes import ScenesBar
 from hybrid.ui.songs import SongsPanel
 from hybrid.ui.strip import MasterStripWidget, Meter, StripWidget
@@ -130,6 +132,13 @@ class MainWindow(QMainWindow):
         self.inspector = InspectorPanel()
         self.inspector.hide()
         self.timeline = TimelineWidget()
+        self.timeline_scroll = QScrollArea()          # many strips: the timeline scrolls, the window stays laptop-sized
+        self.timeline_scroll.setWidget(self.timeline)
+        self.timeline_scroll.setWidgetResizable(True)
+        self.timeline_scroll.setFrameShape(QFrame.NoFrame)
+        self.timeline_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.timeline_scroll.setMaximumHeight(140)
+        self.timeline_scroll.setMinimumHeight(TIMELINE_MIN_H)
         self.strip_row = QHBoxLayout()
         self.strip_row.addStretch()
         strips_box = QWidget()
@@ -149,7 +158,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.top)
         lay.addWidget(self.scenes)
         lay.addLayout(body)
-        lay.addWidget(self.timeline)
+        lay.addWidget(self.timeline_scroll)
         lay.addWidget(self.waveform)
         self.setCentralWidget(root)
         screen = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None

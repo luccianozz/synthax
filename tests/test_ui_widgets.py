@@ -343,3 +343,15 @@ def test_waveform_grid_before_any_mark(qapp, capfd):   # M11: start_bar is None 
     w.resize(300, 70)
     w.grab()
     assert "Error calling Python override" not in capfd.readouterr().err   # Qt swallows paintEvent errors
+
+
+def test_timeline_rows_fixed_and_blocks_clipped(qapp):            # M13, Review Focus 5
+    from hybrid.ui.timeline import LABEL_W, ROW_H, TOP, TimelineWidget
+    t = TimelineWidget()
+    names = [f"s{i}" for i in range(10)]
+    t.set_blocks(names, {n: [(1, 8)] for n in names})
+    assert ROW_H == 14 and t.minimumHeight() == TOP + 14 * 10
+    t.resize(600, t.minimumHeight()); t.set_position(200)         # view scrolled far right of the blocks
+    assert t.first_bar() > 8
+    assert all(r.left() >= LABEL_W for r in t.block_rects())      # nothing over the names
+    t.grab()

@@ -218,3 +218,12 @@ def test_window_sonic_notes(qapp):                               # Review Focus 
     both = AudioFrame(rms=(0.0, 0.0), peak=0.0, clip=False, spectrum=[0.0] * 32, envelope=[0.0], bands=[(0, 0, 0)], rate=48000, dropped=0, silent=True, sonic=silent_sonic)
     hub.audio_frame.emit(both)
     assert w.top.loopback.text() == "deck 1 silent: check PC MASTER OUT and the Mac's output device · Sonic Pi silent: check Sonic Pi Out and $__mix_loop_out"
+
+
+def test_window_timeline_scrolls_with_many_strips(qapp):            # M13
+    hub, w, _ = make(qapp)
+    for i in range(10):
+        hub.handle_osc("/hub/register", [f"s{i}", i])
+    assert w.timeline_scroll.widget() is w.timeline and w.timeline_scroll.maximumHeight() == 140
+    assert w.timeline.minimumHeight() > 140                       # taller than its viewport: it scrolls
+    assert w.minimumSizeHint().height() <= 560
