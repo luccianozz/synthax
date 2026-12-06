@@ -34,6 +34,10 @@ class ScenesBar(QWidget):
         self.names = {}
         lay = QHBoxLayout(self)
         lay.addWidget(QLabel("<b>SCENES</b>"))
+        self.pending_label = QLabel("")
+        self.pending_label.setStyleSheet("color: #f9a825; font-weight: bold")
+        self.pending_label.setFixedWidth(150)
+        lay.addWidget(self.pending_label)
         for i in range(8):
             b = SceneButton()
             b.left.connect(lambda i=i: self.recall.emit(i))
@@ -47,9 +51,6 @@ class ScenesBar(QWidget):
         self.quantize.addItems(["bar", "phrase"])
         self.quantize.currentTextChanged.connect(self.quantize_changed.emit)
         lay.addWidget(self.quantize)
-        self.pending_label = QLabel("")
-        self.pending_label.setStyleSheet("color: #f9a825; font-weight: bold")
-        lay.addWidget(self.pending_label)
         lay.addStretch()
         self.set_scenes({})
 
@@ -62,7 +63,7 @@ class ScenesBar(QWidget):
             b.setStyleSheet("" if i in self.names else "color: #666")
 
     def set_pending(self, pending: bool):
-        self.pending_label.setText(f"● landing on next {self.quantize.currentText()}…" if pending else "")
+        self.pending_label.setText(f"● next {self.quantize.currentText()}…" if pending else "")
 
     def _rename(self, i):
         if i not in self.names:
