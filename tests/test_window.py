@@ -76,3 +76,51 @@ def test_pending_reaches_strip_widget(qapp):
     assert w.strips["kick"].is_pending
     hub.pending_changed.emit({})
     assert not w.strips["kick"].is_pending
+
+
+def test_window_scene_recall_reaches_hub(qapp):
+    from tests.fakes import FakeLink
+    sent = []
+    hub = Hub(MixerState(), send=lambda a, b: sent.append((a, b)), osc_port=0, link=FakeLink(beat=5.0))
+    hub.scheduler.timer_factory = lambda ms, fn: None
+    w = MainWindow(hub)
+    hub.handle_osc("/hub/register", ["kick", 0])
+    w.scenes.save.emit(0)
+    assert hub.state.scenes[0]["name"] == "scene 1" and w.scenes.buttons[0].text() == "1 scene 1"
+    w.scenes.quantize.setCurrentText("phrase")
+    w.scenes.recall.emit(0)
+    assert "scene" in hub.scheduler.pending and hub.scene_quantize == "phrase"
+
+
+def test_window_phrase_uses_hub_counter(qapp):
+    hub, w, _ = make(qapp)
+    hub.clock.emit(LinkSnapshot(126, 12 * 4 + 1.5, 1))
+    w.top.phrase_button.click()
+    assert hub.phrase.start_bar == 12
+
+
+def test_window_record_and_run_use_command_client(qapp, tmp_path):
+    class FakeCmd:
+        def __init__(self):
+            self.calls = []
+        def reachable(self):
+            return True
+        def run_file(self, path):
+            self.calls.append(("run", str(path))); return True
+        def stop_all(self):
+            self.calls.append(("stop",)); return True
+        def record_start(self):
+            self.calls.append(("rec",)); return True
+        def record_stop(self, path):
+            self.calls.append(("save", str(path))); return True
+    hub, w, _ = make(qapp)
+    cmd = FakeCmd()
+    w.songs.command = cmd
+    w.songs.sets_dir = tmp_path
+    w.songs.run.emit("/x/demo.rb")
+    w.songs.record_button.click()
+    w.songs.record_button.click()
+    w.songs.stop_button.click()
+    assert cmd.calls[0] == ("run", "/x/demo.rb") and cmd.calls[1] == ("rec",)
+    assert cmd.calls[2][0] == "save" and cmd.calls[2][1].startswith(str(tmp_path)) and cmd.calls[2][1].endswith(".wav")
+    assert cmd.calls[3] == ("stop",)

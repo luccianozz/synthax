@@ -90,3 +90,36 @@ def test_master_fx_section_signals(qapp):
     assert got[-1] == ("fx_beat", 1)
     w.update_from(MasterState(fx_type="reverb", fx_on=True, fx_beats=2.0))
     assert w.fx_type.currentText() == "reverb" and w.fx_on.isChecked() and "2" in w.fx_beats.text()
+
+
+# ---- M8 Task 5 ----
+
+def test_scenes_bar_signals(qapp):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from hybrid.ui.scenes import ScenesBar
+    bar = ScenesBar()
+    got = []
+    bar.recall.connect(lambda i: got.append(("recall", i)))
+    bar.save.connect(lambda i: got.append(("save", i)))
+    bar.quantize_changed.connect(lambda q: got.append(("q", q)))
+    QTest.mouseClick(bar.buttons[2], Qt.LeftButton)
+    QTest.mouseClick(bar.buttons[2], Qt.RightButton)
+    bar.quantize.setCurrentText("phrase")
+    assert got == [("recall", 2), ("save", 2), ("q", "phrase")]
+    bar.set_scenes({2: {"name": "drop"}})
+    assert bar.buttons[2].text() == "3 drop" and bar.buttons[0].text() == "1 –"
+
+
+def test_songs_panel_status_and_run(qapp):
+    from hybrid.ui.songs import SongsPanel
+    p = SongsPanel([("demo", __file__)])
+    got = []
+    p.run.connect(lambda path: got.append(path))
+    p.song_list.setCurrentRow(0)
+    p.run_button.click()
+    assert got == [__file__]
+    p.set_status("Sonic Pi not reachable")
+    assert "not reachable" in p.status.text()
+    p.set_current("demo")
+    assert p.song_list.item(0).isSelected()

@@ -1,0 +1,69 @@
+"""Scenes bar: 8 slots. Left-click recalls, right-click saves, double-click renames."""
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QInputDialog, QLabel, QPushButton, QWidget
+
+
+class SceneButton(QPushButton):
+    left = Signal()
+    right = Signal()
+    double = Signal()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.RightButton:
+            self.right.emit()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.left.emit()
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self.double.emit()
+
+
+class ScenesBar(QWidget):
+    recall = Signal(int)
+    save = Signal(int)
+    rename = Signal(int, str)
+    quantize_changed = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.buttons = []
+        self.names = {}
+        lay = QHBoxLayout(self)
+        lay.addWidget(QLabel("<b>SCENES</b>"))
+        for i in range(8):
+            b = SceneButton()
+            b.left.connect(lambda i=i: self.recall.emit(i))
+            b.right.connect(lambda i=i: self.save.emit(i))
+            b.double.connect(lambda i=i: self._rename(i))
+            b.setToolTip("click: recall · right-click: save the current mix here · double-click: rename")
+            self.buttons.append(b)
+            lay.addWidget(b)
+        lay.addWidget(QLabel("land on"))
+        self.quantize = QComboBox()
+        self.quantize.addItems(["bar", "phrase"])
+        self.quantize.currentTextChanged.connect(self.quantize_changed.emit)
+        lay.addWidget(self.quantize)
+        lay.addStretch()
+        self.set_scenes({})
+
+    def set_scenes(self, scenes: dict):
+        self.names = {i: sc.get("name", "") for i, sc in scenes.items()}
+        for i, b in enumerate(self.buttons):
+            name = self.names.get(i)
+            b.setText(f"{i + 1} {name or '–'}")
+            b.setEnabled(True)
+            b.setStyleSheet("" if i in self.names else "color: #666")
+
+    def set_pending(self, pending: bool):
+        self.setStyleSheet("ScenesBar { border: 1px solid #f9a825; }" if pending else "")
+
+    def _rename(self, i):
+        if i not in self.names:
+            return
+        name, ok = QInputDialog.getText(self, "Scene name", f"Name for scene {i + 1}:", text=self.names[i])
+        if ok:
+            self.rename.emit(i, name)

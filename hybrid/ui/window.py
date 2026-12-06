@@ -4,7 +4,10 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QProgressBar, Q
                                QScrollArea, QVBoxLayout, QWidget)
 
 from hybrid.midi_map import Action
-from hybrid.phrase import PhraseCounter
+from hybrid.songs import default_dirs, list_songs
+from hybrid.sonic_pi_cmd import SonicPiCommand
+from hybrid.ui.scenes import ScenesBar
+from hybrid.ui.songs import SongsPanel
 from hybrid.ui.strip import MasterStripWidget, StripWidget
 
 TICK_MS = 33
@@ -68,13 +71,14 @@ class MainWindow(QMainWindow):
     def __init__(self, hub):
         super().__init__()
         self.hub = hub
-        self.phrase = PhraseCounter()
         self.bar = 0
         self.strips: dict[str, StripWidget] = {}
         self.setWindowTitle("Sonic Pi mixer")
         self.setStyleSheet(STYLE)
 
         self.top = TopBar()
+        self.scenes = ScenesBar()
+        self.songs = SongsPanel(list_songs(default_dirs()), command=SonicPiCommand())
         self.deck1 = Deck1Panel()
         self.master = MasterStripWidget()
         self.strip_row = QHBoxLayout()
@@ -86,12 +90,14 @@ class MainWindow(QMainWindow):
         scroll.setWidget(strips_box)
 
         body = QHBoxLayout()
+        body.addWidget(self.songs)
         body.addWidget(scroll, 1)
         body.addWidget(self.deck1)
         body.addWidget(self.master)
         root = QWidget()
         lay = QVBoxLayout(root)
         lay.addWidget(self.top)
+        lay.addWidget(self.scenes)
         lay.addLayout(body)
         self.setCentralWidget(root)
         self.resize(1100, 520)
@@ -107,6 +113,11 @@ class MainWindow(QMainWindow):
         hub.pending_changed.connect(self._pending)
         self.top.centre_button.clicked.connect(self._centre_tempo)
         self.top.phrase_button.clicked.connect(self._mark_phrase)
+        hub.scenes_changed.connect(lambda: self.scenes.set_scenes(hub.state.scenes))
+        self.scenes.recall.connect(hub.recall_scene)
+        self.scenes.save.connect(lambda i: hub.save_scene(i))
+        self.scenes.rename.connect(hub.rename_scene)
+        self.scenes.quantize_changed.connect(lambda q: setattr(hub, "scene_quantize", q))
 
         m = self.master
         m.volume_edited.connect(lambda v: hub.screen_edit(lambda s: setattr(s.master, "volume", v),
@@ -137,6 +148,8 @@ class MainWindow(QMainWindow):
         for n, w in self.strips.items():
             w.update_from(st.strips[n])
         self.master.update_from(st.master)
+        self.scenes.set_scenes(st.scenes)
+        self.songs.set_current(self.hub.song)
         m = st.master
         self.top.deck2.setText(f"Deck 2: {'CUE ● ' if m.cue else ''}fader {m.volume:.0%} · xf {m.xf:.0%}")
 
@@ -162,6 +175,7 @@ class MainWindow(QMainWindow):
     def _pending(self, pending):
         for n, w in self.strips.items():
             w.set_pending(pending.get(n))
+        self.scenes.set_pending("scene" in pending)
 
     def _centre_tempo(self):
         self.hub.centre_tempo()
@@ -185,12 +199,12 @@ class MainWindow(QMainWindow):
             self.top.bpm.setText(f"{snap.bpm:.1f} BPM (centre {self.hub.tempo_centre:.1f}) · LINK {snap.peers} peer{'s' * (snap.peers != 1)}")
 
     def _mark_phrase(self):
-        self.phrase.mark_start(self.bar)
+        self.hub.phrase.mark_start(self.bar)
         self._show_phrase()
 
     def _show_phrase(self):
-        n, left = self.phrase.position(self.bar)
-        self.top.phrase.setText(f"bar {n} / {self.phrase.length} · {left} to next")
+        n, left = self.hub.phrase.position(self.bar)
+        self.top.phrase.setText(f"bar {n} / {self.hub.phrase.length} · {left} to next")
 
     def _controller(self, connected):
         self.top.controller.setText("" if connected else
