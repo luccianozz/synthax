@@ -40,3 +40,13 @@ def test_controller_warning(qapp):
     assert "disconnected" in w.top.controller.text()
     hub.controller.emit(True)
     assert w.top.controller.text() == ""
+
+
+def test_controller_missing_at_start_is_shown(qapp, monkeypatch):     # review #1
+    monkeypatch.setattr("mido.get_input_names", lambda: [])
+    hub, w, _ = make(qapp)
+    hub.start()
+    try:
+        assert "disconnected" in w.top.controller.text()
+    finally:
+        hub.stop()

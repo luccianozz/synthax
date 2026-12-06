@@ -5,7 +5,7 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
-from hybrid.state import EqPoint, MasterState, MixerState, StripState
+from hybrid.state import FREQ_RANGE, KNOWN_FX, STRIP_EQ_DB, EqPoint, MasterState, MixerState, StripState
 
 VERSION = 1
 
@@ -38,14 +38,33 @@ def load_mix(path: Path) -> MixerState:
         master = {**data.get("master", {}), "volume": 0.0}   # never start loud
         state.master = MasterState(**master)
         for name, s in data.get("strips", {}).items():
-            if "eq" in s:
-                s = dict(s, eq=[EqPoint(**p) for p in s["eq"]])
-            state.strips[name] = StripState(**s)
+            state.strips[name] = _clean_strip(name, s)
         state.order = [n for n in data.get("order", []) if n in state.strips]
     except (ValueError, TypeError, KeyError, AttributeError):
         os.replace(path, path.with_name(path.name + ".bad"))   # keep it for a human, start clean
         return MixerState()
     return state
+
+
+def _clamp(v, lo, hi):
+    return min(max(float(v), lo), hi)
+
+
+def _clean_strip(name, s):
+    """A strip from a file someone may have edited by hand: coerce types, clamp
+    ranges, and drop effects Sonic Pi can't run, so nothing kills a loop mid-set."""
+    st = StripState(name, on=bool(s.get("on", True)), volume=_clamp(s.get("volume", 0.8), 0, 1))
+    if s.get("eq"):
+        st.eq = [EqPoint(_clamp(p["freq"], *FREQ_RANGE), _clamp(p["gain_db"], -STRIP_EQ_DB, STRIP_EQ_DB))
+                 for p in s["eq"]]
+    for f in s.get("fx", []):
+        if f.get("name") not in KNOWN_FX:
+            continue
+        try:
+            st.fx.append({"name": f["name"], "params": {k: float(v) for k, v in f.get("params", {}).items()}})
+        except (TypeError, ValueError):
+            continue
+    return st
 
 
 class DebouncedSaver:

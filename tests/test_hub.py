@@ -1,20 +1,23 @@
 from hybrid.midi_map import Action
 from hybrid.mixfile import load_mix, mix_path
+from hybrid.osc_proto import KEEP
 
 
 def test_deck2_fader_sends_master(hub, sent):
     hub.handle_action(Action("master_volume", None, 0.7))
-    assert sent[-1] == ("/mix/master", [0.7, 0, 0, 0, 0, 0.8])
+    assert sent[-1] == ("/mix/master", [0.7, KEEP, KEEP, KEEP, KEEP, KEEP])
 
 
 def test_master_eq_uses_knob_curve(hub, sent):
     hub.handle_action(Action("master_eq", "low", 0.0))
     assert sent[-1][1][1] == -60
+    assert sent[-1][1][2] == KEEP and sent[-1][1][4] == KEEP   # mid, cue untouched
 
 
 def test_cue_before_fader_keeps_sonic_pi_volume(hub, sent):
     hub.handle_action(Action("cue", None, 1.0))
-    assert sent[-1] == ("/mix/master", [-1, 0, 0, 0, 1, 0.8])   # -1 = leave volume as is
+    K = KEEP
+    assert sent[-1] == ("/mix/master", [K, K, K, K, 1, K])      # only CUE is known
 
 
 def test_pad_toggles_strip_by_order(hub, sent):
@@ -38,7 +41,7 @@ def test_master_resent_on_register_once_known(hub, sent):
     hub.handle_action(Action("master_volume", None, 0.6))
     sent.clear()
     hub.handle_osc("/hub/register", ["kick", 0])
-    assert ("/mix/master", [0.6, 0, 0, 0, 0, 0.8]) in sent
+    assert ("/mix/master", [0.6, KEEP, KEEP, KEEP, KEEP, KEEP]) in sent
 
 
 def test_screen_edit_blocks_hardware_until_pickup(hub):
@@ -98,8 +101,9 @@ def test_controller_unplugged_mid_set(monkeypatch, hub):
 
 
 def test_screen_master_edit_without_takeover_sends_master(hub, sent):
-    hub.screen_edit(lambda s: setattr(s.master, "cue_level", 0.5), touches_master=True)
-    assert sent[-1] == ("/mix/master", [-1, 0, 0, 0, 0, 0.5])
+    hub.screen_edit(lambda s: setattr(s.master, "cue_level", 0.5), master_fields=["cue_level"])
+    K = KEEP
+    assert sent[-1] == ("/mix/master", [K, K, K, K, K, 0.5])
 
 
 def test_hit_timing_offset_applied(qapp, sent, tmp_path):
@@ -130,3 +134,25 @@ def test_tick_flushes_sender(qapp, tmp_path):
 def test_osc_handler_returns_nothing(hub):
     # python-osc 1.10 sends a handler's return value back as a reply; a bool breaks it
     assert hub._on_osc("/hub/song", "x") is None
+
+
+def test_restarted_hub_does_not_reset_other_master_fields(hub, sent):   # review #5
+    hub.handle_action(Action("master_eq", "mid", 0.5))
+    args = sent[-1][1]
+    assert args[2] == 0                                  # mid known now
+    assert args[1] == KEEP and args[3] == KEEP           # low/high: Sonic Pi keeps its own
+    assert args[4] == KEEP                               # CUE untouched
+
+
+def test_screen_edit_sends_only_changed_strip(hub, sent):               # review #6
+    for i, n in enumerate(["kick", "sub", "hat"]):
+        hub.handle_osc("/hub/register", [n, i])
+    sent.clear()
+    hub.screen_edit(lambda s: setattr(s.strips["hat"], "volume", 0.3))
+    assert [m for m in sent if m[0] in ("/mix/strip", "/mix/fx")] == [("/mix/strip", ["hat", 1, 0.3, 100, 0, 1000, 0, 8000, 0])]
+
+
+def test_osc_handled_in_arrival_order(hub):                              # review #4
+    from pythonosc.osc_server import BlockingOSCUDPServer
+    hub.start()
+    assert type(hub._server) is BlockingOSCUDPServer

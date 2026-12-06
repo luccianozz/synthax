@@ -5,10 +5,10 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from hybrid.state import EqPoint
+from hybrid.state import FREQ_RANGE, STRIP_EQ_DB, EqPoint
 
-F_LO, F_HI = 20.0, 20000.0
-STRIP_DB = (-15.0, 15.0)        # one Sonic Pi :eq node: -1..1 = ±15 dB
+F_LO, F_HI = FREQ_RANGE
+STRIP_DB = (-STRIP_EQ_DB, STRIP_EQ_DB)
 HANDLE_R = 5
 GRAB_PX = 12
 

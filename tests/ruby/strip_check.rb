@@ -3,6 +3,8 @@ class Numeric
   def clamp(other) = [[self, other].min, -other].max   # Sonic Pi: one argument (core.rb:989)
 end
 
+RingLike = Struct.new(:to_a)   # Sonic Pi returns a RingVector: to_a, but no include?
+def fx_names = RingLike.new(%i[lpf hpf reverb echo compressor level eq sound_out_stereo])
 def hz_to_midi(freq) = 69 + 12 * Math.log2(freq / 440.0)
 
 $controlled = []
@@ -33,7 +35,28 @@ raise "strip values still stored" unless $__mix_strips[:ghost][:volume] == 0.8
 $__mix_nodes[:kick] = { s_level: :lvl, s_eq: :eq, m_level: :ml, cue: :cue }
 __mix_apply_strip("kick", 0, 0.8, 100, 0, 1000, 0, 8000, 0)
 raise "muted strip sets level 0" unless $controlled.include?([:lvl, { amp: 0 }])
-__mix_apply_master(-1, 0, 0, 0, 0, 0.8)
-raise "-1 keeps master volume" unless $__mix_master[:volume] == 0.5
+__mix_apply_master(MIX_KEEP, 0, 0, 0, 0, 0.8)
+raise "KEEP keeps master volume" unless $__mix_master[:volume] == 0.5
 raise "cue off closes headphone copy" unless $controlled.include?([:cue, { pre_mix: 0 }])
 puts "apply ok"
+
+# review #3: bad fx entries are skipped, never passed to with_fx
+specs = __mix_fx_specs([{ "name" => "lpf", "params" => { "cutoff" => 70 } }, { "name" => "bogus", "params" => {} },
+                        { "name" => "reverb" }, { "name" => "echo", "params" => { "mix" => "x" } }])
+raise "fx specs: #{specs.inspect}" unless specs == [[:fx0, :lpf, { cutoff: 70 }], [:fx2, :reverb, {}]]
+
+# review #2: same chain names -> running fx nodes are controlled now, not at the next pass
+$controlled.clear
+$__mix_fx[:kick] = [{ "name" => "lpf", "params" => { "cutoff" => 70 } }]
+$__mix_nodes[:kick][:fx0] = :lpfnode
+__mix_apply_fx("kick", '[{"name": "lpf", "params": {"cutoff": 90}}]')
+raise "live fx control: #{$controlled.inspect}" unless $controlled == [[:lpfnode, { cutoff: 90 }]]
+__mix_apply_fx("kick", '[{"name": "hpf", "params": {"cutoff": 30}}]')
+raise "chain change waits for next pass" unless $controlled.size == 1 && $__mix_fx[:kick][0]["name"] == "hpf"
+
+# review #5: KEEP leaves Sonic Pi's own master values alone
+$__mix_master.merge!(volume: 0.7, low: -60.0, cue: true)
+__mix_apply_master(0.5, -1000, 0, -1000, -1000, -1000)
+m = $__mix_master
+raise "keep master fields: #{m.inspect}" unless m[:volume] == 0.5 && m[:low] == -60.0 && m[:mid] == 0 && m[:cue] == true
+puts "review fixes ok"

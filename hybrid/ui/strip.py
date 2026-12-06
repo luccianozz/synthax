@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QComboBox, QDial, QHBoxLayout, QLabel, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
 
-from hybrid.state import EqPoint
+from hybrid.state import KNOWN_FX, EqPoint
 from hybrid.ui.eq_curve import EqCurveWidget
 
 # "+ add fx" choices (from the existing buffers) and each one's main knob: (param, min, max, default)
@@ -17,6 +17,7 @@ FX_PARAMS = {
 }
 MASTER_FREQS = (100, 1000, 8000)
 SLIDER_STEPS = 1000
+assert tuple(FX_PARAMS) == KNOWN_FX
 
 
 class Meter(QWidget):

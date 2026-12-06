@@ -9,13 +9,14 @@ from pythonosc import dispatcher, osc_server
 
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
-from hybrid.osc_proto import HUB_PORT, fx_msg, master_msg, strip_msg
+from hybrid.osc_proto import HUB_PORT, KEEP, fx_msg, master_msg, strip_msg
 from hybrid.state import SoftTakeover, db_to_knob, knob_to_db
 
 CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
+MASTER_FIELDS = ("volume", "low", "mid", "high", "cue", "cue_level")   # /mix/master order
 HIT_OFFSET_BEATS = 0.13   # measured: Sonic Pi hits arrive this early vs the Link grid (spike 4)
 
 
@@ -43,10 +44,11 @@ class Hub(QObject):
         self.saver = DebouncedSaver(self._save)
         self.decoder = MidiDecoder()
         self.takeover = {k: SoftTakeover() for k in ("master_volume", *(f"master_eq_{b}" for b in BANDS))}
-        self.master_known = False       # never send master before it has a real value
-        self.volume_known = False       # ... nor a volume (-1 tells Sonic Pi to keep its own)
+        # Master fields the hub has a real value for (hardware or screen). Others go
+        # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
+        self.known = set()
         self.last_clip = False
-        self.controller_connected = False
+        self.controller_connected = None   # unknown: the first check always reports
         self.deck1_values = {"volume": 0.0, "low": 0.5, "mid": 0.5, "high": 0.5}
         self._levels = {}
         self._port = None
@@ -63,17 +65,17 @@ class Hub(QObject):
             v = self.takeover["master_volume"].feed(a.value)
             if v is None:
                 return
-            m.volume, self.volume_known = v, True
-            self._master_changed()
+            m.volume = v
+            self._master_changed("volume")
         elif a.kind == "master_eq":
             v = self.takeover[f"master_eq_{a.target}"].feed(a.value)
             if v is None:
                 return
             setattr(m, f"{a.target}_db", knob_to_db(v))
-            self._master_changed()
+            self._master_changed(a.target)
         elif a.kind == "cue":
             m.cue = not m.cue
-            self._master_changed()
+            self._master_changed("cue")
         elif a.kind == "pad":
             s = self.state.strip_at(a.target)
             if s:
@@ -95,7 +97,7 @@ class Hub(QObject):
             s = self.state.strips[name]
             self.send(*strip_msg(s))
             self.send(*fx_msg(s))
-            if self.master_known:
+            if self.known:
                 self.send(*self._master_msg())
             self._changed(save=False)
         elif addr == "/hub/hit":
@@ -110,22 +112,32 @@ class Hub(QObject):
                 beat = self.link.read().beat + HIT_OFFSET_BEATS
                 self.strip_hit.emit(name, beat % 4 + 1)
 
-    def screen_edit(self, fn, soft_keys=(), touches_master=False):
-        """Apply an edit made in the window; master keys then wait for hardware pickup."""
+    def screen_edit(self, fn, soft_keys=(), master_fields=()):
+        """Apply an edit made in the window and send only what it changed.
+
+        soft_keys: master controls that then wait for hardware pickup.
+        master_fields: other master fields the edit set (e.g. "cue_level").
+        """
+        before = {n: (strip_msg(s), fx_msg(s)) for n, s in self.state.strips.items()}
         fn(self.state)
         m = self.state.master
+        fields = set(master_fields)
         for k in soft_keys:
             if k == "master_volume":
                 self.takeover[k].screen_set(m.volume)
-                self.volume_known = True
+                fields.add("volume")
             else:
-                self.takeover[k].screen_set(db_to_knob(getattr(m, k.removeprefix("master_eq_") + "_db")))
-        if soft_keys or touches_master:
-            self.master_known = True
-        for s in self.state.strips.values():
-            self.send(*strip_msg(s))
-            self.send(*fx_msg(s))
-        if self.master_known:
+                band = k.removeprefix("master_eq_")
+                self.takeover[k].screen_set(db_to_knob(getattr(m, band + "_db")))
+                fields.add(band)
+        for n, s in self.state.strips.items():
+            old_strip, old_fx = before.get(n, (None, None))
+            if strip_msg(s) != old_strip:
+                self.send(*strip_msg(s))
+            if fx_msg(s) != old_fx:
+                self.send(*fx_msg(s))
+        if fields:
+            self.known |= fields
             self.send(*self._master_msg())
         self._changed()
 
@@ -166,7 +178,8 @@ class Hub(QObject):
         self.check_controller()
         d = dispatcher.Dispatcher()
         d.set_default_handler(self._on_osc)
-        self._server = osc_server.ThreadingOSCUDPServer(("127.0.0.1", self.osc_port), d)
+        # One thread, in arrival order: /hub/song must be handled before the registers after it.
+        self._server = osc_server.BlockingOSCUDPServer(("127.0.0.1", self.osc_port), d)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
     def stop(self):
@@ -198,12 +211,10 @@ class Hub(QObject):
 
     def _master_msg(self):
         addr, args = master_msg(self.state.master)
-        if not self.volume_known:
-            args[0] = -1
-        return addr, args
+        return addr, [v if f in self.known else KEEP for f, v in zip(MASTER_FIELDS, args)]
 
-    def _master_changed(self):
-        self.master_known = True
+    def _master_changed(self, field):
+        self.known.add(field)
         self.send(*self._master_msg())
         self._changed()
 

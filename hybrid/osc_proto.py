@@ -12,6 +12,7 @@ import time
 
 SONIC_PI_PORT = 4560
 HUB_PORT = 4561
+KEEP = -1000   # in /mix/master: "hub doesn't know this field, keep Sonic Pi's value"
 
 
 def strip_msg(s):

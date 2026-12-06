@@ -64,3 +64,17 @@ def test_flush_saves_now():
     s.poke()
     s.flush()
     assert calls == [1]
+
+
+def test_bad_values_and_unknown_fx_are_cleaned(tmp_path):              # review #3
+    import json
+    p = tmp_path / "x.mix.json"
+    p.write_text(json.dumps({"version": 1, "master": {}, "order": ["kick"], "strips": {"kick": {
+        "name": "kick", "on": 1, "volume": "0.5",
+        "eq": [{"freq": 0, "gain_db": "-3"}, {"freq": 1000, "gain_db": 0}, {"freq": 99999, "gain_db": 40}],
+        "fx": [{"name": "lpf", "params": {"cutoff": "70"}}, {"name": "bogus", "params": {}},
+               {"name": "reverb"}, {"name": "echo", "params": {"mix": "loud"}}]}}}))
+    s = load_mix(p).strips["kick"]
+    assert s.on is True and s.volume == 0.5
+    assert s.eq[0] == EqPoint(20, -3) and s.eq[2] == EqPoint(20000, 15)
+    assert s.fx == [{"name": "lpf", "params": {"cutoff": 70.0}}, {"name": "reverb", "params": {}}]

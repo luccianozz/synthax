@@ -108,7 +108,7 @@ class MainWindow(QMainWindow):
                                                              soft_keys=[f"master_eq_{band}"]))
         m.cue_toggled.connect(lambda: hub.handle_action(Action("cue", None, 1.0)))
         m.cue_level_edited.connect(lambda v: hub.screen_edit(lambda s: setattr(s.master, "cue_level", v),
-                                                             touches_master=True))
+                                                             master_fields=["cue_level"]))
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(hub.tick)

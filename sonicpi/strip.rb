@@ -99,13 +99,39 @@ def strip(name, &body)
     MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
     specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
     specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
-    ($__mix_fx[name] || []).each_with_index do |f, i|
-      specs << [:"fx#{i}", f["name"].to_sym, f["params"].transform_keys(&:to_sym)]
-    end
+    specs.concat(__mix_fx_specs($__mix_fx[name] || []))
     nodes = {}
     $__mix_nodes[name] = nodes
     __mix_nest(specs, nodes, &body)
   end
+end
+
+# The strip's effect chain as with_fx specs. An entry Sonic Pi can't run (unknown
+# name, params that aren't numbers) is skipped with a log line: with_fx would raise
+# inside the strip's live_loop, and that stops the loop for good.
+def __mix_fx_specs(chain)
+  chain.each_with_index.filter_map do |f, i|
+    name = f["name"].to_s.to_sym
+    params = (f["params"] || {}).transform_keys(&:to_sym)
+    if fx_names.to_a.include?(name) && params.values.all? { |v| v.is_a?(Numeric) }
+      [:"fx#{i}", name, params]
+    else
+      puts "mixer: skipping fx #{f.inspect}"
+      nil
+    end
+  end
+end
+
+# A new chain from the hub. Same effects in the same order: control the running
+# nodes now. Different effects: rebuilt at the strip's next pass.
+def __mix_apply_fx(name, chain_json)
+  require "json"
+  chain = JSON.parse(chain_json)
+  old = $__mix_fx[name.to_sym] || []
+  $__mix_fx[name.to_sym] = chain
+  return unless chain.map { |f| f["name"] } == old.map { |f| f["name"] }
+  n = $__mix_nodes[name.to_sym] || {}
+  __mix_fx_specs(chain).each { |key, _fx, params| control n[key], **params if n[key] && !params.empty? }
 end
 
 # Apply hub values to the running effects. A strip whose effects don't exist
@@ -118,10 +144,14 @@ def __mix_apply_strip(name, on, vol, *eq)
   control n[:s_eq], **__mix_strip_eq_opts(st) if n[:s_eq]
 end
 
-def __mix_apply_master(vol, low, mid, high, cue, cue_level)
+MIX_KEEP = -1000   # the hub doesn't know this field yet (e.g. just restarted): keep ours
+
+def __mix_apply_master(*values)
   m = $__mix_master
-  m[:volume] = vol if vol >= 0      # -1: hub doesn't know the fader yet, keep ours
-  m.merge!(low: low, mid: mid, high: high, cue: cue == 1, cue_level: cue_level)
+  %i[volume low mid high cue cue_level].zip(values).each do |k, v|
+    next if v <= MIX_KEEP
+    m[k] = k == :cue ? v == 1 : v
+  end
   eq = __mix_master_eq_opts
   $__mix_nodes.each_value do |n|
     control n[:m_level], amp: m[:volume] if n[:m_level]
@@ -155,7 +185,6 @@ def __mix_listen
   live_loop :__mix_in_fx do
     use_real_time
     name, chain = sync "/osc*/mix/fx"
-    require "json"
-    __mix_guard("/mix/fx") { $__mix_fx[name.to_sym] = JSON.parse(chain) }   # rebuilt at the strip's next pass
+    __mix_guard("/mix/fx") { __mix_apply_fx(name, chain) }
   end
 end

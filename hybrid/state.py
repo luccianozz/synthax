@@ -2,6 +2,10 @@
 from dataclasses import dataclass, field
 from math import log10
 
+KNOWN_FX = ("compressor", "lpf", "hpf", "reverb", "echo")   # what "+ add fx" offers
+STRIP_EQ_DB = 15.0          # one Sonic Pi :eq node spans -15..+15 dB
+FREQ_RANGE = (20.0, 20000.0)
+
 
 def knob_to_db(v: float) -> float:
     """DJ-style EQ knob (0..1) to dB: 0 kills (-60), 0.5 is flat, 1 is +6."""
