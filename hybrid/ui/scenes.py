@@ -47,6 +47,9 @@ class ScenesBar(QWidget):
         self.quantize.addItems(["bar", "phrase"])
         self.quantize.currentTextChanged.connect(self.quantize_changed.emit)
         lay.addWidget(self.quantize)
+        self.pending_label = QLabel("")
+        self.pending_label.setStyleSheet("color: #f9a825; font-weight: bold")
+        lay.addWidget(self.pending_label)
         lay.addStretch()
         self.set_scenes({})
 
@@ -59,7 +62,7 @@ class ScenesBar(QWidget):
             b.setStyleSheet("" if i in self.names else "color: #666")
 
     def set_pending(self, pending: bool):
-        self.setStyleSheet("ScenesBar { border: 1px solid #f9a825; }" if pending else "")
+        self.pending_label.setText(f"● landing on next {self.quantize.currentText()}…" if pending else "")
 
     def _rename(self, i):
         if i not in self.names:

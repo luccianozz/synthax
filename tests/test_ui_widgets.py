@@ -109,6 +109,10 @@ def test_scenes_bar_signals(qapp):
     assert got == [("recall", 2), ("save", 2), ("q", "phrase")]
     bar.set_scenes({2: {"name": "drop"}})
     assert bar.buttons[2].text() == "3 drop" and bar.buttons[0].text() == "1 –"
+    bar.set_pending(True)
+    assert "phrase" in bar.pending_label.text()
+    bar.set_pending(False)
+    assert bar.pending_label.text() == ""
 
 
 def test_songs_panel_status_and_run(qapp):
