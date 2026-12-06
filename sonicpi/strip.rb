@@ -26,7 +26,8 @@ MIX_MASTER_EQ_NODES = 4
 MIX_MASTER_FREQS = [100, 1000, 8000]
 
 def __mix_eq_opts(lo_f, lo_db, mid_f, mid_db, hi_f, hi_db, nodes = 1)
-  g = ->(db) { (db / nodes / MIX_EQ_DB).clamp(-1.0, 1.0) }
+  # Sonic Pi patches Numeric#clamp/min/max to take one argument, so clamp with Array#min/max.
+  g = ->(db) { [[db.to_f / nodes / MIX_EQ_DB, -1.0].max, 1.0].min }   # to_f: 6 / 4 is 1 in Ruby
   { low_shelf: g.(lo_db), low_shelf_note: hz_to_midi(lo_f),
     mid: g.(mid_db), mid_note: hz_to_midi(mid_f),
     high_shelf: g.(hi_db), high_shelf_note: hz_to_midi(hi_f) }
