@@ -53,6 +53,9 @@ class InspectorPanel(QScrollArea):
         wanted = [k for k, _, _ in lines]
         for k in list(self._rows):
             if k not in wanted:
+                t = self._flash_until.pop(k, None)
+                if t:
+                    t.stop()
                 w = self._rows.pop(k).parentWidget()
                 w.setParent(None)
                 self._texts.pop(k, None)
@@ -60,6 +63,8 @@ class InspectorPanel(QScrollArea):
         for i, (key, text, header) in enumerate(lines):
             if key not in self._rows:
                 self._add_row(i, key, text, header, state)
+            else:
+                self._lay.insertWidget(i, self._rows[key].parentWidget())   # strips can come back in another order
             label = self._rows[key]
             if key.startswith("set:"):
                 edit = self.edits[key.removeprefix("set:")]
@@ -84,7 +89,7 @@ class InspectorPanel(QScrollArea):
             name = key.removeprefix("set:")
             edit = QLineEdit(fmt_value(state.sets[name]))
             edit.setFixedWidth(70)
-            edit.editingFinished.connect(lambda n=name, e=edit: self.set_edited.emit(n, e.text()))
+            edit.editingFinished.connect(lambda n=name, e=edit: self.set_edited.emit(n, e.text()) if e.isModified() else None)
             lay.addWidget(edit)
             self.edits[name] = edit
         lay.addStretch()

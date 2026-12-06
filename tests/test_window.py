@@ -160,6 +160,8 @@ def test_window_inspector_toggle_and_wiring(qapp):
     hub.handle_osc("/hub/set", ["kill_x", "1"])
     hub.tick()
     w.inspector.edits["kill_x"].setText("0")
+
+    w.inspector.edits["kill_x"].setModified(True)      # as typing does
     w.inspector.edits["kill_x"].editingFinished.emit()
     assert sent[-1] == ("/mix/set", ["kill_x", "0"])
 

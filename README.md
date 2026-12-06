@@ -98,7 +98,8 @@ Click **Inspector** in the top bar. The panel shows, live and without changing y
   is applied in Sonic Pi at once (live only, not saved).
 - **Per strip**: the last `synth` / `sample` / `play` call with its options, with later
   `control` changes overlaid (the kick reads `note 25` while it plays d1); the code's own
-  `with_fx` with their options; `tick` counters. Calls outside any strip (plain
+  `with_fx` with their options; `tick :key` counters (`ring.tick` is a ring method, not
+  shown; `play` shows one row per synth with the note as an option). Calls outside any strip (plain
   `live_loop` songs, `in_thread`) appear under **(other)**.
 
 Values flash when they change. Reports are rate-limited to 4 per second per setting, so

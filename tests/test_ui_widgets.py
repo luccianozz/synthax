@@ -249,6 +249,8 @@ def test_inspector_panel_lines_and_edit(qapp):
     assert any("fx :hpf" in l and "cutoff 105" in l for l in lines)
     assert any("tick :bar 12" in l for l in lines)
     p.edits["kill_x"].setText("0")
+
+    p.edits["kill_x"].setModified(True)      # as typing does
     p.edits["kill_x"].editingFinished.emit()
     assert got == [("kill_x", "0")]
     st.ctl("kick", "synth", "sine", {"note": 25})
@@ -264,3 +266,52 @@ def test_inspector_lines_wrap(qapp):
     p = InspectorPanel()
     p.update_from(st)
     assert all(l.wordWrap() for l in p._rows.values())
+
+
+def test_inspector_rows_follow_strip_order(qapp):   # review I-3
+    from hybrid.inspector import InspectorState
+    from hybrid.ui.inspector import InspectorPanel
+    st = InspectorState()
+    st.call("a", "synth", "sine", {})
+    st.call("b", "synth", "saw", {})
+    p = InspectorPanel()
+    p.update_from(st)
+    st.clear_strips()
+    st.call("b", "synth", "saw", {})
+    st.call("b", "sample", "bd", {})
+    st.call("a", "synth", "sine", {})
+    p.update_from(st)
+    assert p.visible_lines() == ["SONG", "b", "synth :saw  ", "sample :bd  ", "a", "synth :sine  "]
+
+
+def test_inspector_flash_after_row_removed(qapp):   # review M-5
+    from PySide6.QtTest import QTest
+    from hybrid.inspector import InspectorState
+    from hybrid.ui.inspector import FLASH_MS, InspectorPanel
+    st = InspectorState()
+    st.call("a", "synth", "sine", {"note": 1})
+    p = InspectorPanel()
+    p.update_from(st)
+    st.ctl("a", "synth", "sine", {"note": 2})
+    p.update_from(st)
+    assert p.flashing()
+    st.clear_strips()
+    p.update_from(st)
+    assert not p.flashing()
+    QTest.qWait(FLASH_MS + 50)
+
+
+def test_inspector_unmodified_set_row_does_not_send(qapp):   # review M-3
+    from hybrid.inspector import InspectorState
+    from hybrid.ui.inspector import InspectorPanel
+    st = InspectorState()
+    st.set("notes", [1, 2])
+    p = InspectorPanel()
+    got = []
+    p.set_edited.connect(lambda k, v: got.append((k, v)))
+    p.update_from(st)
+    p.edits["notes"].editingFinished.emit()      # focus left, nothing typed
+    assert got == []
+    p.edits["notes"].setModified(True)
+    p.edits["notes"].editingFinished.emit()
+    assert got == [("notes", "[1 2]")]

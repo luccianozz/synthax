@@ -597,3 +597,10 @@ def test_hub_inspector_osc_and_edit(hub, sent):
 def test_hub_inspector_bad_json_ignored(hub):
     hub.handle_osc("/hub/call", ["kick", "synth", "sine", "{nope"])
     assert "kick" not in hub.inspector.strips
+
+
+def test_short_inspector_messages_are_ignored(hub):   # review M-6
+    hub.handle_osc("/hub/call", ["a"])
+    hub.handle_osc("/hub/tick", ["a"])
+    hub.handle_osc("/hub/fxcode", ["a", "{}"])
+    assert hub.inspector.strips == {}

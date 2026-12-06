@@ -26,6 +26,11 @@ def read_port_and_token(gui_log: Path):
     return int(last[SPIDER_INDEX]), int(last[TOKEN_INDEX])
 
 
+def ruby_str(path) -> str:
+    """A path as a Ruby single-quoted literal: no interpolation, quotes escaped."""
+    return "'" + str(path).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
 class SonicPiCommand:
     def __init__(self, gui_log: Path = GUI_LOG, send=None):
         self.gui_log = Path(gui_log)
@@ -75,7 +80,7 @@ class SonicPiCommand:
         path = Path(path)
         if not path.is_file():
             return False
-        return self.run_code(f'run_file "{path}"')   # by path: a UDP datagram holds ~9 KB on macOS
+        return self.run_code(f"run_file {ruby_str(path)}")   # by path: a UDP datagram holds ~9 KB on macOS
 
     def stop_all(self) -> bool:
         return self._cmd("/stop-all-jobs", [])
@@ -90,4 +95,4 @@ class SonicPiCommand:
         except OSError:
             self.run_code("recording_stop")     # don't leave Sonic Pi recording forever
             return False
-        return self.run_code(f'recording_stop; recording_save "{path}"')
+        return self.run_code(f"recording_stop; recording_save {ruby_str(path)}")

@@ -105,6 +105,7 @@ $__mix_sets ||= {}           # every `set` the songs make: replayed to the hub o
 $__mix_node_ids ||= {}       # node.id -> [strip, kind, name], so `control` can be attributed
 $__mix_last_sent ||= {}      # rate limit per (strip, kind, name)
 MIX_REPORT_SECONDS = 0.25
+MIX_NODE_IDS_MAX = 1024     # node ids are never reused: forget the oldest
 
 def __mix_now = Time.now.to_f
 
@@ -158,14 +159,22 @@ module MixHits
       strip = __mix_strip_name
       begin
         osc_send *$__mix_hub, "/hub/hit", strip, (opts[:amp] || 1).to_f unless strip.empty?
-        name = m == :play ? args.first.to_s : args.first.to_s
-        __mix_report([strip, m.to_s, name], "/hub/call", strip, m.to_s, name, __mix_enc_opts(opts))
+        if m == :play   # one row per synth, the note is an option (not one row per note)
+          name = current_synth.to_s
+          __mix_report([strip, "play", name], "/hub/call", strip, "play", name, __mix_enc_opts({note: args.first}.merge(opts)))
+        else
+          name = args.first.to_s
+          __mix_report([strip, m.to_s, name], "/hub/call", strip, m.to_s, name, __mix_enc_opts(opts))
+        end
       rescue StandardError
         nil
       end
       node = super(*args, **opts, &blk)
       begin
-        $__mix_node_ids[node.id] = [strip, m.to_s, name] if node.respond_to?(:id)
+        if node.respond_to?(:id)
+          $__mix_node_ids[node.id] = [strip, m.to_s, name]
+          $__mix_node_ids.shift while $__mix_node_ids.size > MIX_NODE_IDS_MAX   # control targets recent nodes
+        end
       rescue StandardError
         nil
       end
@@ -219,7 +228,11 @@ module MixHits
   # Any Run with a live_loop (toolkit buffers have no song/strip) restarts the
   # control loops, which a Stop killed: otherwise /mix/set has no listener.
   def live_loop(name, *args, **opts, &blk)
-    __mix_listen unless name.to_s.start_with?("__mix")
+    begin
+      __mix_listen unless name.to_s.start_with?("__mix")
+    rescue StandardError
+      nil
+    end
     super(name, *args, **opts, &blk)
   end
 
@@ -227,7 +240,7 @@ module MixHits
     r = super(*args, **opts)
     begin
       key = args.first.is_a?(Symbol) ? args.first : :default
-      osc_send *$__mix_hub, "/hub/tick", __mix_strip_name, key.to_s, r if r.is_a?(Integer)
+      __mix_report([__mix_strip_name, "tick", key.to_s], "/hub/tick", __mix_strip_name, key.to_s, r) if r.is_a?(Integer)
     rescue StandardError
       nil
     end
@@ -242,6 +255,7 @@ def song(name)
   $__mix_order = 0
   $__mix_song = name.to_s
   $__mix_names = []
+  $__mix_last_sent.clear          # the hub clears its strips on /hub/song: report unchanged calls again
   osc_send *$__mix_hub, "/hub/song", name.to_s
   __mix_listen
 end

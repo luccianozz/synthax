@@ -243,3 +243,35 @@ def __mix_listen = $listened += 1
 live_loop(:plain) {}
 raise "plain live_loop starts the listeners" unless $listened == 1
 puts "m10 listeners ok"
+
+# ===== review fixes (M10) =====
+# I-1: a re-Run clears the strips in the hub, so unchanged calls must be reported again
+Thread.current[:__mix_strip] = :kick
+$now = 20.0
+synth(:sine, note: 40, amp: 1.0)
+song(:s2)
+$sent.clear
+synth(:sine, note: 40, amp: 1.0)
+raise "re-Run reports unchanged calls" unless $sent.any? { |m| m[0] == "/hub/call" && m[1] == "kick" }
+# I-2: tick is rate-limited like the other reports
+$sent.clear
+$now = 30.0
+tick(:bar); tick(:bar)
+raise "tick rate-limited" unless $sent.count { |m| m[0] == "/hub/tick" } == 1
+# I-4: play is one row per synth, the note is an option
+def current_synth = :beep
+$sent.clear
+$now = 40.0
+play(60); $now = 41.0; play(62, amp: 0.5)
+calls = $sent.select { |m| m[0] == "/hub/call" }
+raise "play keyed by synth: #{calls.inspect}" unless calls.size == 2 && calls.all? { |m| m[2] == "play" && m[3] == "beep" }
+raise "play note in opts: #{calls.last.inspect}" unless JSON.parse(calls.last[4]) == {"note" => 62, "amp" => 0.5}
+# I-5: the node registry is bounded
+3000.times { |i| $__mix_node_ids[1_000_000 + i] = ["", "synth", "x"] }
+synth(:sine, note: 1)
+raise "node registry bounded: #{$__mix_node_ids.size}" unless $__mix_node_ids.size <= 1024
+Thread.current[:__mix_strip] = nil
+# M-2: the live_loop hook never raises
+def __mix_listen = raise("boom")
+live_loop(:plain2) {}
+puts "m10 review fixes ok"

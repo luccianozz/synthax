@@ -182,6 +182,8 @@ class Hub(QObject):
                 self.send(*self._master_msg())
             self._changed(save=False)
         elif addr in ("/hub/call", "/hub/ctl", "/hub/fxcode"):
+            if len(args) < (3 if addr == "/hub/fxcode" else 4):
+                return
             try:
                 opts = json.loads(str(args[-1]))
             except (ValueError, TypeError):
@@ -193,7 +195,7 @@ class Hub(QObject):
             else:
                 (self.inspector.call if addr == "/hub/call" else self.inspector.ctl)(str(args[0]), str(args[1]), str(args[2]), opts)
             self._inspector_dirty = True
-        elif addr == "/hub/tick":
+        elif addr == "/hub/tick" and len(args) >= 3:
             self.inspector.tick(str(args[0]), str(args[1]), args[2])
             self._inspector_dirty = True
         elif addr == "/hub/set":
