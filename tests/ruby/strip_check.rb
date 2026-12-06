@@ -333,3 +333,14 @@ raise "new blocks seen mid-wait: #{$slept.inspect} #{$body_runs}" unless $slept 
 $sent.clear; $link_beat = 61.0; __mix_hello
 raise "hello reports position" unless $sent.include?(["/hub/bar_is", 6.25])
 puts "m11 blocks ok"
+
+# ===== M12 loopback copy =====
+$__mix_loop_out = nil
+raise "no loop node without the global" if __mix_base_specs(:kick).any? { |k, _, _| k == :loop_out }
+$__mix_loop_out = 7
+specs = __mix_base_specs(:kick)
+raise "loop node outermost: #{specs[0].inspect}" unless specs[0] == [:loop_out, :sound_out_stereo, { output: 7, pre_mix: 1 }]
+raise "level still right after it" unless specs[1][0] == :m_level
+raise "loop out from device name" unless __mix_loop_out_for("Sonic Pi Out") == 7 && __mix_loop_out_for("Sonic Pi Laptop") == 5 && __mix_loop_out_for("DDJ-400 Audio Out").nil?
+$__mix_loop_out = nil
+puts "m12 ok"

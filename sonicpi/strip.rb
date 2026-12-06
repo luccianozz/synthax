@@ -325,9 +325,19 @@ end
 # The mixer chain around a strip's loop, outermost first. Built once per Run
 # (with_fx keeps its node alive for as long as the loop inside it runs), so
 # mute, fader and EQ act on tails and a loop pass builds no mixer nodes.
+# M12: a post-fader copy of everything to the loopback (BlackHole 3-4), outermost so it is
+# what the speakers get. Only when init.rb set $__mix_loop_out from the audio device: an
+# output above num_outputs would write to an internal bus.
+$__mix_loop_out ||= nil
+MIX_LOOP_OUTS = { "Sonic Pi Out" => 7, "Sonic Pi Laptop" => 5 }   # the aggregates' BlackHole 3-4
+
+def __mix_loop_out_for(sound_card_name) = MIX_LOOP_OUTS[sound_card_name.to_s]
+
 def __mix_base_specs(name)
   st = $__mix_strips[name] || __mix_strip_defaults
-  specs = [[:m_level, :level, { amp: __mix_master_amp }],
+  specs = []
+  specs << [:loop_out, :sound_out_stereo, { output: $__mix_loop_out, pre_mix: 1 }] if $__mix_loop_out
+  specs.concat [[:m_level, :level, { amp: __mix_master_amp }],
            [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
   MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
   specs.concat(__mix_master_fx_opts)

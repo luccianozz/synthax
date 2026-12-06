@@ -88,8 +88,50 @@ unplugged. If the DDJ-400 ever sounds wrong: Rekordbox Preferences → Audio →
 **Reset to defaults**, then unplug and replug the controller.
 
 Without the loopback (PC MASTER OUT off, or another default output) the mixer says
-"no loopback (meters estimated)" and keeps working with estimates. Sonic Pi's own
-meters stay estimates either way; only Rekordbox's audio is captured.
+"no loopback (meters estimated)" and keeps working with estimates.
+
+### Sonic Pi too (M12)
+
+With BlackHole **16ch** the loopback carries Sonic Pi on its own pair, so the master
+meter, its CLIP light and the spectrum behind the master EQ are real, and a **MIX CLIP**
+light shows when deck 1 + Sonic Pi together clip the DDJ-400's input. Per-strip meters
+stay estimates. Setup, once:
+
+1. Install the driver: `brew install blackhole-16ch` (if no "BlackHole 16ch" device
+   appears, run its installer: `sudo installer -pkg "$(brew --prefix)/Caskroom/blackhole-16ch/*/BlackHole16ch-*.pkg" -target /`),
+   then `sudo killall coreaudiod`.
+2. **System Settings → Sound → Output → BlackHole 16ch** (replaces BlackHole 2ch), then
+   restart Rekordbox so PC MASTER OUT follows it (lands on BlackHole 1-2). Leave the
+   "rekordbox Aggregate Device" alone: Rekordbox makes and uses it.
+3. **Audio MIDI Setup → + → Create Aggregate Device**, named **Sonic Pi Out**: tick
+   **DDJ-400 Audio Out** first, then **BlackHole 16ch**; clock (Sync Source) DDJ-400;
+   drift correction on the BlackHole row. Creating it may make it the Mac's default
+   output: set the output back to BlackHole 16ch.
+4. For playing without the controller, a second one, **Sonic Pi Laptop**: **MacBook Pro
+   Speakers** first (clock), then **BlackHole 16ch** with drift correction.
+5. `~/.sonic-pi/config/v5-audio-settings.toml`: `sound_card_name = "Sonic Pi Out"`,
+   `sound_card_sample_rate = 44100`, `num_outputs = 8`.
+6. `~/.sonic-pi/config/init.rb`, after the `run_file` line:
+
+   ```ruby
+   in_thread do
+     sleep 2
+     $__mix_loop_out = __mix_loop_out_for(File.read(File.expand_path("~/.sonic-pi/config/v5-audio-settings.toml"))[/^sound_card_name\s*=\s*"([^"]*)"/, 1])
+   end
+   ```
+
+7. Quit Sonic Pi, open it again, switch Link on, Run your song.
+
+**With or without the controller:** `python3 -m hybrid.sonic_pi_audio ddj` or `laptop`
+switches Sonic Pi between the two aggregates (Sonic Pi Out does not start without the
+DDJ-400: it has no clock). Quit and reopen Sonic Pi after switching. In laptop mode leave
+the window's CUE off: the headphone copy would land on deck 1's loopback pair. If Sonic
+Pi then fails to boot, a failed boot left its audio server running: run
+`pkill -f "Sonic Pi - SuperSonic"` and open it again.
+
+The top bar says which side is missing: "deck 1 silent" (PC MASTER OUT / Mac output),
+"Sonic Pi silent" (only while Sonic Pi is playing: check the aggregate and the init.rb
+line). An idle Sonic Pi is not a fault.
 
 **Tempo:** with LINK on, Rekordbox keeps a newly loaded track at the session tempo. Type
 the track's BPM in the mixer's top-bar box and click **Set**: the session glides there
@@ -170,7 +212,7 @@ end
 
 Things to know:
 
-- **Without the DDJ-400 plugged in**, set the Mac's sound output to the speakers before opening Sonic Pi: it falls back to the default output, and BlackHole can't run its audio engine.
+- **Without the DDJ-400 plugged in**, run `python3 -m hybrid.sonic_pi_audio laptop` and reopen Sonic Pi (it plays on the Mac speakers and still feeds the loopback); `... ddj` when the controller is back.
 
 - **Lights**: the hub drives deck 2's pad and CUE lights and refreshes them every 2 s, so they always show the mixer's state while it runs.
 - **Strips are channel strips**: the mixer chain around each loop is built once per Run and lives with the loop (M7), so mute, fader, EQ and beat FX act instantly, tails included. Effects you add from the window ("+ add fx") are rebuilt each loop pass, so adding or removing one lands at the strip's next pass.
