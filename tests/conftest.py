@@ -19,6 +19,12 @@ def sent():
     return []
 
 
+@pytest.fixture(autouse=True)
+def no_real_midi(monkeypatch):
+    """Tests never open the real DDJ-400 (the live mixer may own it)."""
+    monkeypatch.setattr("mido.get_input_names", lambda: [])
+
+
 @pytest.fixture
 def hub(qapp, sent, tmp_path):
     h = Hub(MixerState(), send=lambda addr, args: sent.append((addr, args)),

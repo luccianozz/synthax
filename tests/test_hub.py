@@ -275,3 +275,22 @@ def test_fx_defaults_sent_on_register_and_screen_fx_edit(hub, sent):
     assert ("/mix/fx_master", ["echo", 0, 0.5, 1.0]) in sent
     hub.screen_edit(lambda s: setattr(s.master, "fx_type", "lpf"), fx=True)
     assert sent[-1] == ("/mix/fx_master", ["lpf", 0, 0.5, 1.0])
+
+
+# ---- M6 Task 2: LEDs ----
+
+def test_hub_reasserts_leds_every_2s(hub):
+    from hybrid.leds import LedWriter
+    sent_leds = []
+    hub.leds = LedWriter(sent_leds.append)
+    hub._last_led = -10
+    hub.tick()
+    assert len(sent_leds) == 9
+
+
+def test_hub_updates_leds_on_change(hub):
+    from hybrid.leds import LedWriter
+    sent_leds = []
+    hub.leds = LedWriter(sent_leds.append)
+    hub.handle_osc("/hub/register", ["kick", 0])
+    assert any(m.note == 0 and m.velocity > 0 for m in sent_leds)

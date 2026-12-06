@@ -7,6 +7,7 @@ import mido
 from PySide6.QtCore import QObject, Signal
 from pythonosc import dispatcher, osc_server
 
+from hybrid.leds import LedWriter
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
 from hybrid.osc_proto import HUB_PORT, KEEP, fx_master_msg, fx_msg, master_msg, strip_msg
@@ -61,6 +62,9 @@ class Hub(QObject):
         self.deck1_values = {"volume": 0.0, "low": 0.5, "mid": 0.5, "high": 0.5}
         self._levels = {}
         self._port = None
+        self._out_port = None
+        self.leds = None
+        self._last_led = 0.0
         self._server = None
         self._last_check = 0.0
         self.spider_log = SonicPiLog(from_start=False)
@@ -197,6 +201,9 @@ class Hub(QObject):
         self._levels = {k: v * METER_DECAY for k, v in self._levels.items()}
         if time.monotonic() - self._last_check >= RETRY_SECONDS:
             self.check_controller()
+        if self.leds and time.monotonic() - self._last_led >= RETRY_SECONDS:
+            self._last_led = time.monotonic()
+            self.leds.refresh(self.state, self.state.master.cue, force=True)
         if time.monotonic() - self._last_log_poll >= 1.0:
             self._last_log_poll = time.monotonic()
             err = self.spider_log.poll()
@@ -211,8 +218,11 @@ class Hub(QObject):
         elif not self._port and present:
             try:
                 self._port = mido.open_input(present, callback=self._midi_in.emit)
+                self.decoder.reset()
+                self._out_port = mido.open_output(present)
+                self.leds = LedWriter(self._out_port.send)
             except (OSError, IOError):
-                self._port = None
+                self._close_port()
         connected = self._port is not None
         if connected != self.controller_connected:
             self.controller_connected = connected
@@ -255,12 +265,15 @@ class Hub(QObject):
             self.handle_action(a)
 
     def _close_port(self):
-        if self._port:
-            try:
-                self._port.close()
-            except Exception:
-                pass
-            self._port = None
+        for attr in ("_port", "_out_port"):
+            port = getattr(self, attr)
+            if port:
+                try:
+                    port.close()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        self.leds = None
 
     def _master_msg(self):
         addr, args = master_msg(self.state.master)
@@ -297,4 +310,6 @@ class Hub(QObject):
     def _changed(self, save=True):
         if save and self.song:
             self.saver.poke()
+        if self.leds:
+            self.leds.refresh(self.state, self.state.master.cue)
         self.state_changed.emit()
