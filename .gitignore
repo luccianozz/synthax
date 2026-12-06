@@ -1,0 +1,5 @@
+__pycache__/
+.superpowers/
+.idea/
+*.bak
+.pytest_cache/
