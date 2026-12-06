@@ -95,3 +95,8 @@ def test_controller_unplugged_mid_set(monkeypatch, hub):
     names.clear()
     hub.check_controller()
     assert hub.controller_connected is False
+
+
+def test_screen_master_edit_without_takeover_sends_master(hub, sent):
+    hub.screen_edit(lambda s: setattr(s.master, "cue_level", 0.5), touches_master=True)
+    assert sent[-1] == ("/mix/master", [-1, 0, 0, 0, 0, 0.5])

@@ -108,7 +108,7 @@ class Hub(QObject):
                 beat = self.link.read().beat
                 self.strip_hit.emit(name, beat % 4 + 1)
 
-    def screen_edit(self, fn, soft_keys=()):
+    def screen_edit(self, fn, soft_keys=(), touches_master=False):
         """Apply an edit made in the window; master keys then wait for hardware pickup."""
         fn(self.state)
         m = self.state.master
@@ -118,7 +118,7 @@ class Hub(QObject):
                 self.volume_known = True
             else:
                 self.takeover[k].screen_set(db_to_knob(getattr(m, k.removeprefix("master_eq_") + "_db")))
-        if soft_keys:                   # only master controls have soft keys
+        if soft_keys or touches_master:
             self.master_known = True
         for s in self.state.strips.values():
             self.send(*strip_msg(s))

@@ -1,0 +1,169 @@
+"""Main mixer window: top bar, deck 1 panel, one strip per loop, master strip."""
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
+                               QScrollArea, QVBoxLayout, QWidget)
+
+from hybrid.midi_map import Action
+from hybrid.phrase import PhraseCounter
+from hybrid.ui.strip import MasterStripWidget, StripWidget
+
+TICK_MS = 33
+STYLE = """
+QWidget { background: #161616; color: #ddd; font-family: Menlo; font-size: 13px; }
+QPushButton { border: 1px solid #555; border-radius: 8px; padding: 2px 8px; }
+QPushButton:checked { background: #2e7d32; }
+QComboBox { border: 1px dashed #666; }
+"""
+
+
+class TopBar(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.bpm = QLabel("— BPM")
+        self.position = QLabel("bar — · beat —")
+        self.phrase = QLabel("bar — / 16")
+        self.phrase_button = QPushButton("Phrase start")
+        self.deck2 = QLabel("")
+        self.controller = QLabel("")
+        lay = QHBoxLayout(self)
+        for w in (self.bpm, self.position, self.phrase, self.phrase_button):
+            lay.addWidget(w)
+        lay.addStretch()
+        lay.addWidget(self.controller)
+        lay.addWidget(self.deck2)
+
+
+class Deck1Panel(QWidget):
+    """Read-only view of deck 1 (Rekordbox): who owns the low end in a transition."""
+
+    def __init__(self):
+        super().__init__()
+        self.bars = {}
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("<b>DECK 1</b>"))
+        row = QHBoxLayout()
+        for key in ("volume", "low", "mid", "high"):
+            col = QVBoxLayout()
+            bar = QProgressBar()
+            bar.setOrientation(Qt.Vertical)
+            bar.setRange(0, 1000)
+            bar.setTextVisible(False)
+            bar.setFixedWidth(14)
+            self.bars[key] = bar
+            col.addWidget(bar)
+            col.addWidget(QLabel("fdr" if key == "volume" else key[:3]))
+            row.addLayout(col)
+        lay.addLayout(row)
+
+    def set_values(self, values):
+        for k, v in values.items():
+            self.bars[k].setValue(int(v * 1000))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, hub):
+        super().__init__()
+        self.hub = hub
+        self.phrase = PhraseCounter()
+        self.bar = 0
+        self.strips: dict[str, StripWidget] = {}
+        self.setWindowTitle("Sonic Pi mixer")
+        self.setStyleSheet(STYLE)
+
+        self.top = TopBar()
+        self.deck1 = Deck1Panel()
+        self.master = MasterStripWidget()
+        self.strip_row = QHBoxLayout()
+        self.strip_row.addStretch()
+        strips_box = QWidget()
+        strips_box.setLayout(self.strip_row)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(strips_box)
+
+        body = QHBoxLayout()
+        body.addWidget(scroll, 1)
+        body.addWidget(self.deck1)
+        body.addWidget(self.master)
+        root = QWidget()
+        lay = QVBoxLayout(root)
+        lay.addWidget(self.top)
+        lay.addLayout(body)
+        self.setCentralWidget(root)
+        self.resize(1100, 520)
+
+        hub.state_changed.connect(self.refresh)
+        hub.strip_hit.connect(self._hit)
+        hub.levels.connect(self._levels)
+        hub.clip.connect(self.master.set_clip)
+        hub.clock.connect(self._clock)
+        hub.deck1.connect(self.deck1.set_values)
+        hub.controller.connect(self._controller)
+        self.top.phrase_button.clicked.connect(self._mark_phrase)
+
+        m = self.master
+        m.volume_edited.connect(lambda v: hub.screen_edit(lambda s: setattr(s.master, "volume", v),
+                                                          soft_keys=["master_volume"]))
+        m.eq_edited.connect(lambda band, db: hub.screen_edit(lambda s: setattr(s.master, f"{band}_db", db),
+                                                             soft_keys=[f"master_eq_{band}"]))
+        m.cue_toggled.connect(lambda: hub.handle_action(Action("cue", None, 1.0)))
+        m.cue_level_edited.connect(lambda v: hub.screen_edit(lambda s: setattr(s.master, "cue_level", v),
+                                                             touches_master=True))
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(hub.tick)
+        self.timer.start(TICK_MS)
+        self.refresh()
+
+    def strip_names(self) -> list[str]:
+        return list(self.strips)
+
+    def refresh(self):
+        st = self.hub.state
+        if list(self.strips) != st.order:
+            for w in self.strips.values():
+                w.setParent(None)
+            self.strips = {n: self.strips.get(n) or self._new_strip(n) for n in st.order}
+            for i, w in enumerate(self.strips.values()):
+                self.strip_row.insertWidget(i, w)
+        for n, w in self.strips.items():
+            w.update_from(st.strips[n])
+        self.master.update_from(st.master)
+        m = st.master
+        self.top.deck2.setText(f"Deck 2: {'CUE ● ' if m.cue else ''}fader {m.volume:.0%}")
+
+    def _new_strip(self, name):
+        w = StripWidget(name)
+        edit = self.hub.screen_edit
+        w.toggled.connect(lambda n: edit(lambda s: setattr(s.strips[n], "on", not s.strips[n].on)))
+        w.volume_edited.connect(lambda n, v: edit(lambda s: setattr(s.strips[n], "volume", v)))
+        w.eq_edited.connect(lambda n, pts: edit(lambda s: setattr(s.strips[n], "eq", pts)))
+        w.fx_edited.connect(lambda n, fx: edit(lambda s: setattr(s.strips[n], "fx", fx)))
+        return w
+
+    def _hit(self, name, beat_in_bar):
+        if name in self.strips:
+            self.strips[name].show_hit(beat_in_bar)
+
+    def _levels(self, levels):
+        for n, w in self.strips.items():
+            w.set_level(levels.get(n, 0))
+        self.master.set_level(levels.get("master", 0))
+
+    def _clock(self, snap):
+        self.bar = snap.bar
+        self.top.bpm.setText(f"{snap.bpm:.1f} BPM · LINK {snap.peers} peer{'s' * (snap.peers != 1)}")
+        self.top.position.setText(f"bar {snap.bar} · beat {snap.beat_in_bar}")
+        self._show_phrase()
+
+    def _mark_phrase(self):
+        self.phrase.mark_start(self.bar)
+        self._show_phrase()
+
+    def _show_phrase(self):
+        n, left = self.phrase.position(self.bar)
+        self.top.phrase.setText(f"bar {n} / {self.phrase.length} · {left} to next")
+
+    def _controller(self, connected):
+        self.top.controller.setText("" if connected else
+                                    "<b style='color:#e53935'>DDJ-400 disconnected</b>")
