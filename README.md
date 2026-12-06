@@ -87,13 +87,16 @@ end
 | Deck 2 tempo slider | Link session tempo, ±8 % around the centre (Rekordbox's deck follows too, since LINK is on). **Centre tempo** in the window re-centres |
 | Crossfader | Sonic Pi on the deck 2 side, constant-power curve |
 | BEAT FX (CH SELECT on **2**): FX ON, level knob, BEAT ◀ ▶ | Echo / low-pass / high-pass / reverb on Sonic Pi (type chosen in the window). On 1 or MASTER the hub ignores the section and Rekordbox uses it |
-| Window | Per-strip EQ curve, effects, volume, on/off; phrase start; deck 1 levels |
+| Deck 2 pads in **BEAT JUMP** mode | Scenes: press = recall on the next bar (or phrase, chosen in the window); hold 1 s = save the current mix into that slot |
+| Window | Per-strip EQ curve, effects, volume, on/off; phrase start; deck 1 levels; scenes bar (click recall, right-click save, double-click rename); song browser (double-click runs a song in Sonic Pi, Stop all, Record) |
 
 Things to know:
 
 - **Lights**: the hub drives deck 2's pad and CUE lights and refreshes them every 2 s, so they always show the mixer's state while it runs.
 - **Strips are channel strips**: the mixer chain around each loop is built once per Run and lives with the loop (M7), so mute, fader, EQ and beat FX act instantly, tails included. Effects you add from the window ("+ add fx") are rebuilt each loop pass, so adding or removing one lands at the strip's next pass.
 - **Tempo**: never step the Link tempo in one jump (e.g. from code): Sonic Pi's loops throw "thread got too far behind time" and die. The slider is gradual and safe.
+- **Scenes** hold each strip's on/off, volume, EQ and effects plus the beat FX, not the physical fader/EQ/CUE/crossfader. They live in the song's mix file.
+- **Recording** captures Sonic Pi only (Rekordbox's audio isn't reachable until M9), to `~/DJMusic/sets/<date>.wav`. The song browser lists `sonicpi/*.rb`, Sonic Pi's buffers 0-9 and any folders in a `hybrid.toml` (`songs_dirs = [...]`) next to `mixes/`.
 - **After a mixer restart**, Sonic Pi keeps its last master volume until deck 2's fader moves. The window's error label shows Sonic Pi runtime errors; a successful Run clears it.
 - **Don't `define :song` or `:strip`** in your own buffers: a Sonic Pi `define` replaces the library function for every buffer until Sonic Pi restarts. (The library avoids `mix` for this reason: your techno toolkit defines it.)
 - Strips remember on/off and settings across Run. A strip muted with a pad stays silent after Run until you press its pad again.
