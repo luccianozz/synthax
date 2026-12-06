@@ -158,6 +158,7 @@ def test_hub_reasserts_leds_every_2s(hub, monkeypatch):        # in test_hub.py
 - `LinkClock.set_tempo(bpm: float) -> None` (`captureAppSessionState`, `setTempo(bpm, clock().micros())`, `commitAppSessionState`).
 - `LinkClock.time_at_beat(beat: float) -> int` (micros) and `LinkClock.now_micros() -> int`.
 - `class FakeLink` in `tests/fakes.py` with the same three methods plus `read()`, driven by `bpm`, `beat`, `peers`, `micros` attributes and `set_tempo` recording; shared by Tasks 4, 5.
+- `tests/conftest.py`: fixture `hub_with_link` → `(hub, FakeLink(bpm=126, beat=0, peers=1, micros=0))`, hub built like the `hub` fixture but with `link=` that fake; `FakeLink.set_calls: list[float]`.
 
 - [ ] **Step 1: Write failing test**
 
@@ -267,7 +268,7 @@ def test_pad_is_quantized_and_pad_shift_to_bar(hub_with_link, sent):
 
 **Interfaces:**
 - `FX_BEATS = (0.25, 0.5, 1, 2, 4)`; `FX_TYPES = ("echo", "lpf", "hpf", "reverb")`.
-- Actions: `fx_on` toggles `fx_on`; `fx_level` sets `fx_mix`; `fx_beat` ±1 steps `fx_beats` through `FX_BEATS` (clamped). Each sends `fx_master_msg` (not part of `/mix/master`, so KEEP rules don't apply: the hub always knows these; defaults are sent on the first register).
+- Actions: `fx_on` toggles `fx_on`; `fx_level` sets `fx_mix`; `fx_beat` ±1 steps `fx_beats` through `FX_BEATS` (clamped). `Hub.screen_edit(fn, soft_keys=(), master_fields=(), fx=False)`: `fx=True` also sends `fx_master_msg` (used by the window in Task 9). Each sends `fx_master_msg` (not part of `/mix/master`, so KEEP rules don't apply: the hub always knows these; defaults are sent on the first register).
 - `strip.rb`: four slots in every strip chain after the master EQ, always present: `[:m_echo, :echo, {mix:, phase: beats, decay: 4}]`, `[:m_lpf, :lpf, {mix:, cutoff: 70}]`, `[:m_hpf, :hpf, {mix:, cutoff: 90}]`, `[:m_reverb, :reverb, {mix:, room: 0.8}]`; only the selected type gets `mix = on ? fx_mix : 0`, the others `mix: 0`. `__mix_apply_fx_master(type, on, mix, beats)` `control`s all four nodes (mix per node, phase on echo): a type change is live, no rebuild. `with_fx :echo, phase:` is in beats, so it tracks Link.
 
 - [ ] **Step 1: Write failing tests**
