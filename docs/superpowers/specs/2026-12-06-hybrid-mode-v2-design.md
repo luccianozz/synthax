@@ -111,6 +111,17 @@ FFT sizing and smoothing, waveform downsampling, how the beat grid is drawn.
 
 ---
 
+## Next: M9b, Sonic Pi into the loopback (agreed 2026-12-06, not started)
+
+Sonic Pi sends a post-fader copy of each strip to BlackHole (`sound_out_stereo output: 5`
+as the outermost node of the chain), so the loopback carries the whole mix and the master
+meter, CLIP, spectrum and waveform become real. Sonic Pi's device becomes the Aggregate
+Device (DDJ-400 ticked first = channels 1-4, BlackHole = 5-6, `num_outputs = 6`);
+Rekordbox stays on the plain DDJ-400 with PC MASTER OUT. The DECK 1 level meter becomes a
+MIX meter. Spike first: a tone through the aggregate's channels 5-6 must reach BlackHole
+while the DDJ stays clean. Alternatives dropped: a Multi-Output device for Sonic Pi (2
+channels, loses its headphone cue); mixing in the hub (it never hears Sonic Pi).
+
 ## Order of work and sizing
 
 M6 ≈ v1's size (a project: hub + midi_map + window + strip.rb + LED spike). M7 is small code, risky semantics (spike-led). M8 medium. M9 medium plus an install and a spike with an unknown outcome.
