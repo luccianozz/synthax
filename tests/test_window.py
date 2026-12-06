@@ -50,3 +50,29 @@ def test_controller_missing_at_start_is_shown(qapp, monkeypatch):     # review #
         assert "disconnected" in w.top.controller.text()
     finally:
         hub.stop()
+
+
+def test_window_shows_error_and_centre(qapp):
+    hub, w, _ = make(qapp)
+    hub.sonic_pi_error.emit("boom")
+    assert "boom" in w.top.error.text()
+    hub.sonic_pi_error.emit("")
+    assert w.top.error.text() == ""
+    w.top.centre_button.click()                       # no Link in this hub: must not raise
+
+
+def test_fx_section_edits_reach_hub(qapp):
+    hub, w, sent = make(qapp)
+    w.master.fx_on.click()
+    assert sent[-1][0] == "/mix/fx_master" and sent[-1][1][1] == 1
+    w.master.fx_beat_up.click()
+    assert hub.state.master.fx_beats == 2.0
+
+
+def test_pending_reaches_strip_widget(qapp):
+    hub, w, _ = make(qapp)
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.pending_changed.emit({"kick": 70.0})
+    assert w.strips["kick"].is_pending
+    hub.pending_changed.emit({})
+    assert not w.strips["kick"].is_pending

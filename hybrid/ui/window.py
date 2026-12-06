@@ -25,10 +25,14 @@ class TopBar(QWidget):
         self.phrase_button = QPushButton("Phrase start")
         self.deck2 = QLabel("")
         self.controller = QLabel("")
+        self.error = QLabel("")
+        self.error.setStyleSheet("color: #e53935")
+        self.centre_button = QPushButton("Centre tempo")
         lay = QHBoxLayout(self)
-        for w in (self.bpm, self.position, self.phrase, self.phrase_button):
+        for w in (self.bpm, self.centre_button, self.position, self.phrase, self.phrase_button):
             lay.addWidget(w)
         lay.addStretch()
+        lay.addWidget(self.error)
         lay.addWidget(self.controller)
         lay.addWidget(self.deck2)
 
@@ -99,6 +103,9 @@ class MainWindow(QMainWindow):
         hub.clock.connect(self._clock)
         hub.deck1.connect(self.deck1.set_values)
         hub.controller.connect(self._controller)
+        hub.sonic_pi_error.connect(self.top.error.setText)
+        hub.pending_changed.connect(self._pending)
+        self.top.centre_button.clicked.connect(self._centre_tempo)
         self.top.phrase_button.clicked.connect(self._mark_phrase)
 
         m = self.master
@@ -109,6 +116,7 @@ class MainWindow(QMainWindow):
         m.cue_toggled.connect(lambda: hub.handle_action(Action("cue", None, 1.0)))
         m.cue_level_edited.connect(lambda v: hub.screen_edit(lambda s: setattr(s.master, "cue_level", v),
                                                              master_fields=["cue_level"]))
+        m.fx_edited.connect(self._fx_edit)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(hub.tick)
@@ -130,7 +138,7 @@ class MainWindow(QMainWindow):
             w.update_from(st.strips[n])
         self.master.update_from(st.master)
         m = st.master
-        self.top.deck2.setText(f"Deck 2: {'CUE ● ' if m.cue else ''}fader {m.volume:.0%}")
+        self.top.deck2.setText(f"Deck 2: {'CUE ● ' if m.cue else ''}fader {m.volume:.0%} · xf {m.xf:.0%}")
 
     def _new_strip(self, name):
         w = StripWidget(name)
@@ -145,6 +153,20 @@ class MainWindow(QMainWindow):
         if name in self.strips:
             self.strips[name].show_hit(beat_in_bar)
 
+    def _fx_edit(self, field, value):
+        if field == "fx_beat":
+            self.hub.handle_action(Action("fx_beat", value, 1.0))
+        else:
+            self.hub.screen_edit(lambda s: setattr(s.master, field, value), fx=True)
+
+    def _pending(self, pending):
+        for n, w in self.strips.items():
+            w.set_pending(pending.get(n))
+
+    def _centre_tempo(self):
+        self.hub.centre_tempo()
+        self._show_tempo()
+
     def _levels(self, levels):
         for n, w in self.strips.items():
             w.set_level(levels.get(n, 0))
@@ -152,9 +174,15 @@ class MainWindow(QMainWindow):
 
     def _clock(self, snap):
         self.bar = snap.bar
-        self.top.bpm.setText(f"{snap.bpm:.1f} BPM · LINK {snap.peers} peer{'s' * (snap.peers != 1)}")
+        self._snap = snap
+        self._show_tempo()
         self.top.position.setText(f"bar {snap.bar} · beat {snap.beat_in_bar}")
         self._show_phrase()
+
+    def _show_tempo(self):
+        snap = getattr(self, "_snap", None)
+        if snap:
+            self.top.bpm.setText(f"{snap.bpm:.1f} BPM (centre {self.hub.tempo_centre:.1f}) · LINK {snap.peers} peer{'s' * (snap.peers != 1)}")
 
     def _mark_phrase(self):
         self.phrase.mark_start(self.bar)

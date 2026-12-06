@@ -66,3 +66,27 @@ def test_master_widget_update(qapp):
     w = MasterStripWidget()
     w.update_from(MasterState(volume=0.5, low_db=-60, cue=True))
     assert w.cue_button.isChecked() and w.eq.points[0].gain_db == -60
+
+
+# ---- M6 Task 9 ----
+
+def test_pending_blinks_and_clears(qapp):
+    w = StripWidget("kick")
+    w.set_pending(70.0)
+    assert w.is_pending and w.blink.isActive()
+    w.set_pending(None)
+    assert not w.is_pending and not w.blink.isActive()
+
+
+def test_master_fx_section_signals(qapp):
+    w = MasterStripWidget()
+    got = []
+    w.fx_edited.connect(lambda field, value: got.append((field, value)))
+    w.fx_on.click()
+    assert got[-1] == ("fx_on", True)
+    w.fx_type.setCurrentText("lpf")
+    assert got[-1] == ("fx_type", "lpf")
+    w.fx_beat_up.click()
+    assert got[-1] == ("fx_beat", 1)
+    w.update_from(MasterState(fx_type="reverb", fx_on=True, fx_beats=2.0))
+    assert w.fx_type.currentText() == "reverb" and w.fx_on.isChecked() and "2" in w.fx_beats.text()

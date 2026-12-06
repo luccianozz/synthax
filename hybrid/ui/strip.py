@@ -1,10 +1,10 @@
 """Mixer strips: one per Sonic Pi loop, plus the master (deck 2)."""
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QComboBox, QDial, QHBoxLayout, QLabel, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
 
-from hybrid.state import KNOWN_FX, EqPoint
+from hybrid.state import FX_TYPES, KNOWN_FX, EqPoint
 from hybrid.ui.eq_curve import EqCurveWidget
 
 # "+ add fx" choices (from the existing buffers) and each one's main knob: (param, min, max, default)
@@ -84,6 +84,10 @@ class StripWidget(QWidget):
         self.on_button.setCheckable(True)
         self.on_button.setChecked(True)
         self.on_button.clicked.connect(lambda: self.toggled.emit(self.name))
+        self.is_pending = False
+        self.blink = QTimer(self)
+        self.blink.setInterval(250)
+        self.blink.timeout.connect(self._blink)
         self.eq = EqCurveWidget(drag_freq=True)
         self.eq.points_edited.connect(lambda pts: self.eq_edited.emit(self.name, pts))
         self.steps = StepCells()
@@ -120,6 +124,18 @@ class StripWidget(QWidget):
         if s.fx != self.fx:
             self.fx = [dict(f, params=dict(f["params"])) for f in s.fx]
             self._rebuild_fx()
+
+    def set_pending(self, at_beat):
+        """A quantized on/off is waiting for the Link grid: blink until it lands."""
+        self.is_pending = at_beat is not None
+        if self.is_pending:
+            self.blink.start()
+        else:
+            self.blink.stop()
+            self.on_button.setStyleSheet("")
+
+    def _blink(self):
+        self.on_button.setStyleSheet("" if self.on_button.styleSheet() else "background: #f9a825; color: #000")
 
     def show_hit(self, beat_in_bar: float):
         self.steps.hit(beat_in_bar)
@@ -187,6 +203,7 @@ class MasterStripWidget(QWidget):
     eq_edited = Signal(str, float)       # band, dB
     cue_toggled = Signal()
     cue_level_edited = Signal(float)
+    fx_edited = Signal(str, object)      # field (fx_on / fx_type / fx_beat), value
 
     def __init__(self):
         super().__init__()
@@ -216,13 +233,53 @@ class MasterStripWidget(QWidget):
         lay.addLayout(head)
         lay.addWidget(self.eq)
         lay.addWidget(QLabel("follows deck 2 EQ"))
+        lay.addLayout(self._fx_section())
         lay.addWidget(self.clip_label)
         lay.addLayout(bottom)
         self.setMinimumWidth(150)
         self._bands = [m.gain_db for m in self.eq.points]
 
+    def _fx_section(self):
+        self.fx_type = QComboBox()
+        self.fx_type.addItems(FX_TYPES)
+        self.fx_type.currentTextChanged.connect(lambda t: self.fx_edited.emit("fx_type", t))
+        self.fx_on = QPushButton("FX ON")
+        self.fx_on.setCheckable(True)
+        self.fx_on.clicked.connect(lambda on: self.fx_edited.emit("fx_on", bool(on)))
+        self.fx_beat_down = QPushButton("\u25c0")
+        self.fx_beat_up = QPushButton("\u25b6")
+        for b, step in ((self.fx_beat_down, -1), (self.fx_beat_up, 1)):
+            b.setFixedWidth(28)
+            b.clicked.connect(lambda _=False, step=step: self.fx_edited.emit("fx_beat", step))
+        self.fx_beats = QLabel("1 beat")
+        self.fx_mix = QDial()
+        self.fx_mix.setFixedSize(32, 32)
+        self.fx_mix.setRange(0, SLIDER_STEPS)
+        self.fx_mix.valueChanged.connect(lambda v: self.fx_edited.emit("fx_mix", v / SLIDER_STEPS))
+        row1, row2 = QHBoxLayout(), QHBoxLayout()
+        row1.addWidget(QLabel("<b>BEAT FX</b>"))
+        row1.addWidget(self.fx_type)
+        row1.addWidget(self.fx_on)
+        row2.addWidget(self.fx_beat_down)
+        row2.addWidget(self.fx_beats)
+        row2.addWidget(self.fx_beat_up)
+        row2.addWidget(self.fx_mix)
+        box = QVBoxLayout()
+        box.addLayout(row1)
+        box.addLayout(row2)
+        return box
+
     def update_from(self, m):
         self.cue_button.setChecked(m.cue)
+        self.fx_on.setChecked(m.fx_on)
+        self.fx_type.blockSignals(True)
+        self.fx_type.setCurrentText(m.fx_type)
+        self.fx_type.blockSignals(False)
+        self.fx_mix.blockSignals(True)
+        self.fx_mix.setValue(int(m.fx_mix * SLIDER_STEPS))
+        self.fx_mix.blockSignals(False)
+        beats = m.fx_beats
+        self.fx_beats.setText(f"{beats:g} beat{'s' if beats != 1 else ''}")
         self.eq.set_points([EqPoint(f, db) for f, db in zip(MASTER_FREQS, (m.low_db, m.mid_db, m.high_db))])
         self._bands = [m.low_db, m.mid_db, m.high_db]
         for w, v in ((self.volume, m.volume), (self.cue_level, m.cue_level)):
