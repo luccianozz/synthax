@@ -236,7 +236,7 @@ class MasterStripWidget(QWidget):
         lay.addLayout(self._fx_section())
         lay.addWidget(self.clip_label)
         lay.addLayout(bottom)
-        self.setMinimumWidth(150)
+        self.setMinimumWidth(230)             # the BEAT FX rows need the room
         self._bands = [m.gain_db for m in self.eq.points]
 
     def _fx_section(self):

@@ -254,3 +254,13 @@ def test_inspector_panel_lines_and_edit(qapp):
     st.ctl("kick", "synth", "sine", {"note": 25})
     p.update_from(st)
     assert any("note 25" in l for l in p.visible_lines()) and p.flashing()
+
+
+def test_inspector_lines_wrap(qapp):
+    from hybrid.inspector import InspectorState
+    from hybrid.ui.inspector import InspectorPanel
+    st = InspectorState()
+    st.call("kick", "synth", "sine", {"note": 37, "attack": 0.004, "sustain": 0.08, "release": 0.12, "amp": 1.5})
+    p = InspectorPanel()
+    p.update_from(st)
+    assert all(l.wordWrap() for l in p._rows.values())

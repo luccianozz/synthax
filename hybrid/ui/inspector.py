@@ -78,7 +78,8 @@ class InspectorPanel(QScrollArea):
         lay = QHBoxLayout(row)
         lay.setContentsMargins(4 if header else 12, 1, 4, 1)
         label = QLabel(f"<b>{text}</b>" if header else text)
-        lay.addWidget(label)
+        label.setWordWrap(True)                 # long option lists wrap instead of being cut off
+        lay.addWidget(label, 1)
         if key.startswith("set:"):
             name = key.removeprefix("set:")
             edit = QLineEdit(fmt_value(state.sets[name]))
