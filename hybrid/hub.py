@@ -12,7 +12,7 @@ from hybrid.inspector import InspectorState, encode_set_value, parse_set_value
 from hybrid.leds import LedWriter
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
-from hybrid.osc_proto import HUB_PORT, KEEP, fx_master_msg, fx_msg, master_msg, strip_msg
+from hybrid.osc_proto import HUB_PORT, KEEP, fx_master_msg, fx_msg, master_msg, parse_blocks, strip_msg
 from hybrid.sonic_pi_log import SonicPiLog
 from hybrid.phrase import PhraseCounter
 from hybrid.quantize import HIT_OFFSET_BEATS, Scheduler, next_bar, next_beat
@@ -58,6 +58,7 @@ class Hub(QObject):
         self._last_audio_try = 0.0
         self.scheduler = Scheduler(link)
         self.phrase = PhraseCounter()
+        self.blocks: dict[str, list[tuple[int, int | None]]] = {}   # M11: per strip, from the code each Run
         self.inspector = InspectorState()
         self._inspector_dirty = False
         self.scene_quantize = "bar"     # or "phrase"
@@ -113,6 +114,8 @@ class Hub(QObject):
         elif a.kind == "cue":
             m.cue = not m.cue
             self._master_changed("cue")
+        elif a.kind == "phrase_mark":
+            self.mark_start()
         elif a.kind == "tempo":
             if self._ramping:
                 return                   # the ramp owns the tempo; the slider is re-armed when it ends
@@ -156,6 +159,15 @@ class Hub(QObject):
             self.sonic_pi_error.emit("")
             self.inspector.clear_strips()
             self._inspector_dirty = True
+            self.blocks = {}
+            if self.phrase.start_bar is None:
+                self.mark_start()                       # unmarked: bar 1 = the bar this Run landed in
+            else:
+                self._send_start()                      # re-Run keeps the arrangement
+        elif addr == "/hub/bar_is":
+            snap = self._peers_snap()
+            if snap:
+                self.phrase.adopt(int(args[0]), snap.bar)
         elif addr == "/hub/master_is":
             # Sonic Pi's current master after a hub restart: shown, but not "known" for sending
             m = self.state.master
@@ -170,6 +182,7 @@ class Hub(QObject):
             self._changed(save=False)
         elif addr == "/hub/register":
             name, order = str(args[0]), int(args[1])
+            self.blocks[name] = parse_blocks(args[2]) if len(args) > 2 else []
             names = [n for n in self.state.order if n != name]
             names.insert(min(order, len(names)), name)
             self.state.register(names)
@@ -469,6 +482,26 @@ class Hub(QObject):
         self.known.add(field)
         self.send(*self._master_msg())
         self._changed()
+
+    # ---- M11: the song start mark ----
+
+    def _peers_snap(self):
+        if not self.link:
+            return None
+        snap = self.link.read()
+        return snap if snap.peers > 0 else None     # without peers the hub cannot place a bar
+
+    def mark_start(self):
+        """Song bar 1 = the nearest Link bar boundary; tell Sonic Pi."""
+        snap = self._peers_snap()
+        if snap:
+            self.phrase.mark_nearest(snap.beat)
+            self._send_start()
+
+    def _send_start(self):
+        snap = self._peers_snap()
+        if snap and self.phrase.start_bar is not None:
+            self.send("/mix/start", [self.phrase.song_bar(round(snap.beat / 4))])
 
     def _switch_song(self, song):
         """Each Run sends /hub/song first: a new registration order starts, settings stay."""

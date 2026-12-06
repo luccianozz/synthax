@@ -604,3 +604,52 @@ def test_short_inspector_messages_are_ignored(hub):   # review M-6
     hub.handle_osc("/hub/tick", ["a"])
     hub.handle_osc("/hub/fxcode", ["a", "{}"])
     assert hub.inspector.strips == {}
+
+
+# ---- M11 blocks: song start mark, blocks from register ----
+
+def test_register_blocks(hub):
+    hub.handle_osc("/hub/song", ["b"])
+    hub.handle_osc("/hub/register", ["hat", 0, "[[17, 64], [80, null]]"])
+    hub.handle_osc("/hub/register", ["kick", 1])            # old 2-field form
+    assert hub.blocks == {"hat": [(17, 64), (80, None)], "kick": []}
+    hub.handle_osc("/hub/register", ["hat", 0, "{nope"])
+    assert hub.blocks["hat"] == []
+    hub.handle_osc("/hub/song", ["b"])
+    assert hub.blocks == {}
+
+
+def test_first_song_marks_start_and_sends_it(hub_with_link, sent):
+    hub, link = hub_with_link
+    link.beat = 48.0
+    hub.handle_osc("/hub/song", ["b"])
+    assert hub.phrase.start_bar == 12 and ("/mix/start", [1]) in sent
+
+
+def test_song_while_marked_resends_start(hub_with_link, sent):
+    hub, link = hub_with_link
+    link.beat = 48.0
+    hub.phrase.mark_nearest(40.0)                              # bar 10 = song bar 1
+    hub.handle_osc("/hub/song", ["b"])
+    assert hub.phrase.start_bar == 10 and ("/mix/start", [3]) in sent   # bar 12 -> song bar 3
+
+
+def test_bar_is_adopts_sonic_pi_bar(hub_with_link):
+    hub, link = hub_with_link
+    link.beat = 48.0
+    hub.handle_osc("/hub/bar_is", [5])                        # Sonic Pi is at song bar 5, hub at bar 12
+    assert hub.phrase.start_bar == 8
+
+
+def test_no_start_without_peers(hub, sent):
+    hub.handle_osc("/hub/song", ["b"])
+    hub.handle_action(Action("phrase_mark", None, 1.0))
+    assert hub.phrase.start_bar is None and not any(m[0] == "/mix/start" for m in sent)
+
+
+def test_mark_moves_song_bar(hub_with_link, sent):
+    hub, link = hub_with_link
+    link.beat = 48.0
+    hub.phrase.mark_nearest(0.0)
+    hub.handle_action(Action("phrase_mark", None, 1.0))
+    assert hub.phrase.start_bar == 12 and sent[-1] == ("/mix/start", [1])

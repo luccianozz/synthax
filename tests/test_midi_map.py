@@ -140,3 +140,10 @@ def test_system_messages_without_channel_are_ignored():
     d = MidiDecoder()
     assert d.feed(mido.Message("sysex", data=[0x7e, 0x7f])) is None
     assert d.feed(mido.Message("clock")) is None
+
+
+def test_phrase_mark_button():
+    from hybrid.midi_map import PHRASE_MARK_CH, PHRASE_MARK_NOTE
+    d = MidiDecoder()
+    assert d.feed(note_on(PHRASE_MARK_CH, PHRASE_MARK_NOTE, 127)) == Action("phrase_mark", None, 1.0)
+    assert d.feed(note_on(PHRASE_MARK_CH, PHRASE_MARK_NOTE, 0)) is None

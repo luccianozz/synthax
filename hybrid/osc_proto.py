@@ -72,3 +72,13 @@ class CoalescingSender:
     def _emit(self, key, addr, args):
         self._last[key] = self.clock()
         self._send(addr, args)
+
+
+def parse_blocks(text) -> list[tuple[int, int | None]]:
+    """The register's blocks_json: [[from, to|null], ...]; anything malformed means no blocks."""
+    try:
+        blocks = json.loads(str(text))
+        out = [(int(f), None if t is None else int(t)) for f, t in blocks]
+    except (ValueError, TypeError):
+        return []
+    return out if all(t is None or t >= f for f, t in out) else []

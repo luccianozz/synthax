@@ -13,6 +13,8 @@ SCENE_NOTES = list(range(32, 40))
 SCENE_SAVE_CH = 11          # SHIFT + BEAT JUMP pad saves the scene (same notes on the next channel, as HOT CUE)
 CUE_CH = 2                  # deck 2 headphone CUE (verified in the v1 spike)
 CUE_NOTE = 84
+PHRASE_MARK_CH = 2          # M11: SHIFT + deck 2 CUE marks the song start (guess; captured in M11 Task 5)
+PHRASE_MARK_NOTE = 104
 # M6 controls (captured 2026-12-06, spike/midi_m6.csv)
 TEMPO_CC = 0                # deck 2 tempo slider, 14-bit (LSB on 32)
 TEMPO_INVERT = False        # True if MIDI 0 is the fast end (Pioneer: top = 0 = slow, bottom = 127 = fast)
@@ -97,6 +99,8 @@ class MidiDecoder:
             if note == FX_ON_NOTE:
                 return Action("fx_on", None, 1.0)
             return Action("fx_beat", -1 if note == FX_BEAT_DOWN_NOTE else 1, 1.0)
+        if (ch, note) == (PHRASE_MARK_CH, PHRASE_MARK_NOTE):
+            return Action("phrase_mark", None, 1.0)
         if ch == CUE_CH and note == CUE_NOTE:
             return Action("cue", None, 1.0)
         return None

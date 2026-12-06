@@ -1,15 +1,28 @@
-"""Phrase position counted in Link bars from a marked start."""
+"""Phrase position and song bar, counted in Link bars from a marked start (M11: None until marked)."""
+
+BAR_BEATS = 4
 
 
 class PhraseCounter:
-    def __init__(self, length: int = 16, start_bar: int = 0):
+    def __init__(self, length: int = 16, start_bar: int | None = None):
         self.length = length
         self.start_bar = start_bar
 
     def mark_start(self, bar: int):
         self.start_bar = bar
 
+    def mark_nearest(self, beat: float):
+        """A press just before beat 1 means that bar, not the one ending."""
+        self.start_bar = round(beat / BAR_BEATS)
+
+    def adopt(self, song_bar: int, link_bar: int):
+        """Sonic Pi says it is at song bar n while we are at this Link bar (hub restart)."""
+        self.start_bar = link_bar - song_bar + 1
+
+    def song_bar(self, bar: int) -> int | None:
+        return None if self.start_bar is None else bar - self.start_bar + 1
+
     def position(self, bar: int) -> tuple[int, int]:
         """(bar in phrase 1..length, bars left after this one)."""
-        i = (bar - self.start_bar) % self.length
+        i = (bar - (self.start_bar or 0)) % self.length
         return i + 1, self.length - 1 - i

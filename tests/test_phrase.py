@@ -9,3 +9,15 @@ def test_phrase_positions():
     p.mark_start(5)
     assert p.position(5) == (1, 15)
     assert p.position(4) == (16, 0)      # before the mark wraps
+
+
+def test_unmarked_and_nearest_bar():
+    p = PhraseCounter()
+    assert p.start_bar is None and p.song_bar(12) is None
+    p.mark_nearest(43.8)          # 0.2 beat before bar 11 (beat 44) -> bar 11
+    assert p.start_bar == 11 and p.song_bar(11) == 1 and p.song_bar(27) == 17
+    p.mark_nearest(44.9)          # 0.9 into bar 11 -> still bar 11
+    assert p.start_bar == 11
+    p.adopt(song_bar=5, link_bar=30)
+    assert p.start_bar == 26
+    assert p.position(30) == (5, 11)   # phrase maths follow the mark
