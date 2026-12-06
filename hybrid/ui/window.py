@@ -9,6 +9,7 @@ from hybrid.sonic_pi_cmd import SonicPiCommand
 from hybrid.ui.scenes import ScenesBar
 from hybrid.ui.songs import SongsPanel
 from hybrid.ui.strip import MasterStripWidget, StripWidget
+from hybrid.ui.waveform import WaveformWidget
 
 TICK_MS = 33
 STYLE = """
@@ -31,10 +32,13 @@ class TopBar(QWidget):
         self.error = QLabel("")
         self.error.setStyleSheet("color: #e53935")
         self.centre_button = QPushButton("Centre tempo")
+        self.loopback = QLabel("")
+        self.loopback.setStyleSheet("color: #888")
         lay = QHBoxLayout(self)
         for w in (self.bpm, self.centre_button, self.position, QLabel("·"), self.phrase, self.phrase_button):
             lay.addWidget(w)
         lay.addStretch()
+        lay.addWidget(self.loopback)
         lay.addWidget(self.error)
         lay.addWidget(self.controller)
         lay.addWidget(self.deck2)
@@ -81,6 +85,7 @@ class MainWindow(QMainWindow):
         self.songs = SongsPanel(list_songs(default_dirs()), command=SonicPiCommand())
         self.deck1 = Deck1Panel()
         self.master = MasterStripWidget()
+        self.waveform = WaveformWidget()
         self.strip_row = QHBoxLayout()
         self.strip_row.addStretch()
         strips_box = QWidget()
@@ -99,13 +104,15 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.top)
         lay.addWidget(self.scenes)
         lay.addLayout(body)
+        lay.addWidget(self.waveform)
         self.setCentralWidget(root)
         self.resize(1100, 520)
 
         hub.state_changed.connect(self.refresh)
         hub.strip_hit.connect(self._hit)
         hub.levels.connect(self._levels)
-        hub.clip.connect(self.master.set_clip)
+        hub.clip.connect(lambda on: self.master.set_clip(on, estimated=not self.hub.loopback))
+        hub.audio_frame.connect(self._audio)
         hub.clock.connect(self._clock)
         hub.deck1.connect(self.deck1.set_values)
         hub.controller.connect(self._controller)
@@ -186,10 +193,22 @@ class MainWindow(QMainWindow):
             w.set_level(levels.get(n, 0))
         self.master.set_level(levels.get("master", 0))
 
+    def _audio(self, frame):
+        self.top.loopback.setText("" if frame else "no loopback (meters estimated)")
+        if frame:
+            snap = getattr(self, "_snap", None)
+            bpm = snap.bpm if snap else 120.0
+            self.waveform.set_envelope(frame.envelope, beats_per_point=bpm / 60 / 30)
+            self.master.eq.set_spectrum(frame.spectrum)
+        else:
+            self.waveform.set_envelope([], beats_per_point=0.07)
+            self.master.eq.set_spectrum(None)
+
     def _clock(self, snap):
         self.bar = snap.bar
         self._snap = snap
         self._show_tempo()
+        self.waveform.set_grid(bar_phase=snap.beat % 4, phrase_start_bar=self.hub.phrase.start_bar, bar=snap.bar)
         self.top.position.setText(f"bar {snap.bar} · beat {snap.beat_in_bar}")
         self._show_phrase()
 

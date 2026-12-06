@@ -38,6 +38,7 @@ class EqCurveWidget(QWidget):
         self.lo, self.hi = db_range
         self.color = QColor(color)
         self.points = [EqPoint(100, 0), EqPoint(1000, 0), EqPoint(8000, 0)]
+        self.spectrum = None          # 32 log-spaced band levels 0..1, drawn behind the curve
         self._drag = None
         self.setMinimumSize(110, 60)
 
@@ -54,12 +55,24 @@ class EqCurveWidget(QWidget):
         self.update()
         self.points_edited.emit([EqPoint(q.freq, q.gain_db) for q in self.points])
 
+    def set_spectrum(self, bands):
+        self.spectrum = list(bands) if bands else None
+        self.update()
+
     def _xy(self, p):
         return QPointF(freq_to_x(p.freq, self.width()), db_to_y(p.gain_db, self.height(), self.lo, self.hi))
 
     def paintEvent(self, _):
         g = QPainter(self)
         g.setRenderHint(QPainter.Antialiasing)
+        if self.spectrum:
+            n = len(self.spectrum)
+            bw = self.width() / n
+            g.setPen(Qt.NoPen)
+            g.setBrush(QColor(255, 255, 255, 40))
+            for i, v in enumerate(self.spectrum):
+                bh = v * self.height()
+                g.drawRect(int(i * bw), int(self.height() - bh), max(1, int(bw) - 1), int(bh))
         g.setPen(QPen(QColor("#666"), 1, Qt.DashLine))
         zero = db_to_y(0, self.height(), self.lo, self.hi)
         g.drawLine(0, zero, self.width(), zero)

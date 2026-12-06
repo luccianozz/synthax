@@ -124,3 +124,13 @@ def test_window_record_and_run_use_command_client(qapp, tmp_path):
     assert cmd.calls[0] == ("run", "/x/demo.rb") and cmd.calls[1] == ("rec",)
     assert cmd.calls[2][0] == "save" and cmd.calls[2][1].startswith(str(tmp_path)) and cmd.calls[2][1].endswith(".wav")
     assert cmd.calls[3] == ("stop",)
+
+
+def test_window_loopback_note_and_frames(qapp):
+    from hybrid.audio_monitor import AudioFrame
+    hub, w, _ = make(qapp)
+    hub.tick()
+    assert "no loopback" in w.top.loopback.text()
+    frame = AudioFrame(rms=(0.2, 0.3), peak=0.4, clip=False, spectrum=[0.1] * 32, envelope=[0.0, 0.5], rate=48000, dropped=0)
+    hub.audio_frame.emit(frame)
+    assert w.waveform.envelope[-1] == 0.5 and w.master.eq.spectrum is not None

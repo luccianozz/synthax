@@ -290,8 +290,9 @@ class MasterStripWidget(QWidget):
     def set_level(self, v):
         self.meter.set_level(v)
 
-    def set_clip(self, on: bool):
-        self.clip_label.setText("<b style='color:#e53935'>CLIP (est.)</b>" if on else "")
+    def set_clip(self, on: bool, estimated: bool = True):
+        text = "CLIP (est.)" if estimated else "CLIP"
+        self.clip_label.setText(f"<b style='color:#e53935'>{text}</b>" if on else "")
 
     def _eq_moved(self, pts):
         for band, old, p in zip(("low", "mid", "high"), self._bands, pts):

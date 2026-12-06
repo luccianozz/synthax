@@ -179,3 +179,32 @@ def test_scene_double_click_does_not_recall(qapp):                       # revie
     QTest.mouseClick(bar.buttons[1], Qt.LeftButton)
     QTest.qWait(500)
     assert got[-1] == ("recall", 1)
+
+
+# ---- M9 Task 3 ----
+
+def test_waveform_widget_smoke(qapp):
+    from hybrid.ui.waveform import WaveformWidget
+    w = WaveformWidget()
+    w.set_envelope([0.1, 0.5, 0.2] * 100, beats_per_point=0.07)
+    w.set_grid(bar_phase=0.25, phrase_start_bar=0, bar=17)
+    w.resize(300, 70)
+    w.repaint()
+    assert w.envelope[-1] == 0.2
+
+
+def test_eq_curve_spectrum_is_optional(qapp):
+    from hybrid.ui.eq_curve import EqCurveWidget
+    w = EqCurveWidget()
+    w.set_spectrum([0.5] * 32)
+    assert w.spectrum is not None
+    w.set_spectrum(None)
+    w.repaint()
+
+
+def test_master_clip_label_real_vs_estimated(qapp):
+    m = MasterStripWidget()
+    m.set_clip(True, estimated=False)
+    assert "est." not in m.clip_label.text() and "CLIP" in m.clip_label.text()
+    m.set_clip(True)
+    assert "est." in m.clip_label.text()
