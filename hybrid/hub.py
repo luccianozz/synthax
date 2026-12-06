@@ -21,6 +21,7 @@ from math import pi, sin
 CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
 AUDIO_RETRY_SECONDS = 5
+CLIP_HOLD_SECONDS = 1.0
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
 MASTER_FIELDS = ("volume", "low", "mid", "high", "cue", "cue_level", "xf")   # /mix/master order
@@ -67,6 +68,8 @@ class Hub(QObject):
         self._last_set_bpm = None       # what the slider last set; a different Link tempo means an outside change
         self._ramp_timer_factory = lambda ms, fn: QTimer.singleShot(ms, fn)
         self._ramp_serial = 0
+        self._ramping = False
+        self._deck1_clip_until = 0.0
         self.fx_known = False           # beat FX values seen from hardware/screen; before that, never sent
         # Master fields the hub has a real value for (hardware or screen). Others go
         # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
@@ -106,6 +109,8 @@ class Hub(QObject):
             m.cue = not m.cue
             self._master_changed("cue")
         elif a.kind == "tempo":
+            if self._ramping:
+                return                   # the ramp owns the tempo; the slider is re-armed when it ends
             if self.link and self._last_set_bpm is not None and abs(self.link.read().bpm - self._last_set_bpm) > 0.05:
                 self.centre_tempo()      # someone else moved the tempo: don't jump back, re-arm the slider
             v = self.takeover["tempo"].feed(a.value)
@@ -224,12 +229,14 @@ class Hub(QObject):
                 self.centre_tempo()      # the hub often starts before Link has joined the session
             self.clock.emit(snap)
         master = sum(self._levels.values()) * self.state.master.volume
-        out = dict(self._levels, master=master, real_master=False)
-        self.last_clip = master > 1.0
+        out = dict(self._levels, master=master)
+        self.last_clip = master > 1.0        # Sonic Pi's estimate: the loopback carries Rekordbox only
         frame = self._read_audio()
-        if frame:
+        if frame and not frame.silent:
             out["deck1"] = max(frame.rms)
-            self.last_clip = frame.clip
+            if frame.clip:
+                self._deck1_clip_until = time.monotonic() + CLIP_HOLD_SECONDS
+        out["deck1_clip"] = time.monotonic() < self._deck1_clip_until
         self.audio_frame.emit(frame)
         self.levels.emit(out)
         self.clip.emit(self.last_clip)
@@ -300,6 +307,7 @@ class Hub(QObject):
             self._server.server_close()
             self._server = None
         self._close_port()
+        self._ramp_serial += 1           # a Set in flight must not keep moving the tempo after we're gone
         if self.audio:
             self.audio.close()
         self.saver.flush()
@@ -385,6 +393,7 @@ class Hub(QObject):
         start = self.link.read().bpm
         steps = max(1, int(seconds / 0.05))
         state = {"i": 0}
+        self._ramping = True
 
         def step():
             if serial != self._ramp_serial:
@@ -396,7 +405,8 @@ class Hub(QObject):
             if state["i"] < steps:
                 self._ramp_timer_factory(50, step)
             else:
-                self.centre_tempo()
+                self._ramping = False
+                self.centre_tempo()      # re-arms the slider at its centre
         step()
 
     def centre_tempo(self):

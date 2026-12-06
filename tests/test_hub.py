@@ -448,7 +448,7 @@ def test_scene_cancels_pad_pending_on_the_same_beat(hub_with_link):   # review #
 
 def _frame(rms=(0.3, 0.4), peak=0.5, clip=False):
     from hybrid.audio_monitor import AudioFrame
-    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], bands=[(0.3, 0.4, 0.3)], rate=48000, dropped=0)
+    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], bands=[(0.3, 0.4, 0.3)], rate=48000, dropped=0, silent=False)
 
 
 def test_real_levels_when_audio_alive(hub):
@@ -466,7 +466,7 @@ def test_real_levels_when_audio_alive(hub):
     hub.levels.connect(got.append)
     hub.audio_frame.connect(frames.append)
     hub.tick()
-    assert got[-1]["deck1"] == 0.4 and got[-1]["real_master"] is False and hub.loopback
+    assert got[-1]["deck1"] == 0.4 and hub.loopback
     assert frames[-1].rms == (0.3, 0.4)
 
 
@@ -480,8 +480,11 @@ def test_clip_comes_from_the_loopback_when_alive(hub):
         def close(self):
             pass
     hub.audio = Fake()
+    got = []
+    hub.levels.connect(got.append)
     hub.tick()
-    assert hub.last_clip is True
+    assert got[-1]["deck1_clip"] is True                       # deck 1's real clip
+    assert hub.last_clip is False                              # the master's clip stays Sonic Pi's estimate
 
 
 def test_audio_dies_falls_back_and_retries(hub):            # Review Focus 2
@@ -521,3 +524,48 @@ def test_ramp_tempo_steps_gradually_and_recentres(hub_with_link):
 
 def test_ramp_tempo_without_link_is_noop(hub):
     hub.ramp_tempo(125.0)                                     # no link: nothing to do, no raise
+
+
+def test_slider_is_ignored_during_a_ramp_and_rearmed_after(hub_with_link):   # review #1
+    hub, link = hub_with_link
+    link.bpm = 137.0
+    hub.start()
+    hub.handle_action(Action("tempo", None, 0.5))              # slider in control
+    ticks = []
+    hub._ramp_timer_factory = lambda ms, fn: ticks.append(fn)
+    hub.ramp_tempo(125.0, seconds=1.0)
+    before = list(link.set_calls)
+    hub.handle_action(Action("tempo", None, 0.9))              # touched mid-ramp
+    assert link.set_calls == before                            # no jump
+    while ticks:
+        ticks.pop(0)()
+    assert abs(link.set_calls[-1] - 125.0) < 1e-6
+    n = len(link.set_calls)
+    hub.handle_action(Action("tempo", None, 0.9))              # after the ramp: must pass centre first
+    assert len(link.set_calls) == n
+
+
+def test_deck1_clip_is_held_and_master_estimate_stays(hub):          # review #2, #3
+    class Fake:
+        alive = True
+        frames = []
+        def open(self):
+            return True
+        def read(self):
+            return self.frames.pop(0) if self.frames else _frame()
+        def close(self):
+            pass
+    hub.audio = Fake()
+    hub.audio.frames = [_frame(peak=0.995, clip=True), _frame(peak=0.1, clip=False)]
+    got = []
+    hub.levels.connect(got.append)
+    hub.tick()
+    assert got[-1]["deck1_clip"] is True
+    hub.tick()
+    assert got[-1]["deck1_clip"] is True                       # held ~1 s after the last clipping frame
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.state.master.volume = 1.0
+    for _ in range(3):
+        hub.handle_osc("/hub/hit", ["kick", 1.5])
+    hub.tick()
+    assert hub.last_clip is True                               # Sonic Pi's estimate still shows with the loopback alive

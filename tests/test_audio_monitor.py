@@ -106,3 +106,36 @@ def test_envelope_bands_follow_frequency_content():
     assert low[0] > low[1] and low[0] > low[2]   # (low, mid, high) shares
     assert high[2] > high[0] and high[2] > high[1]
     assert abs(sum(high) - 1) < 1e-6
+
+
+def test_stale_stream_marks_monitor_dead():                     # review #4
+    t = [0.0]
+    m = AudioMonitor(clock=lambda: t[0])
+    m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 2048))
+    t[0] = 0.3
+    assert m.read() is not None
+    t[0] = 1.0                                                  # no block for 0.7 s: callbacks stopped
+    assert m.read() is None and m.alive is False
+
+
+def test_long_silence_is_flagged():
+    t = [0.0]
+    m = AudioMonitor(clock=lambda: t[0])
+    m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 2048))
+    assert m.read().silent is False
+    for i in range(10):
+        t[0] = 0.4 * (i + 1)
+        m.process(np.zeros((2048, 2), dtype="float32"))
+    assert m.read().silent is True                             # > 3 s of exact zeros: routing is off
+
+
+def test_peak_is_kept_until_read():
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(np.full((1024, 2), 0.995, dtype="float32"))
+    m.process(np.full((1024, 2), 0.1, dtype="float32"))        # a later, quiet block
+    assert m.read().clip is True
+    m.process(np.full((1024, 2), 0.1, dtype="float32"))
+    assert m.read().clip is False

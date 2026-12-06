@@ -61,7 +61,9 @@ class Deck1Panel(QWidget):
         lay.addWidget(QLabel("<b>DECK 1</b>"))
         row = QHBoxLayout()
         self.level = Meter()
+        self.clip_label = QLabel("")
         col = QVBoxLayout()
+        col.addWidget(self.clip_label)
         col.addWidget(self.level)
         col.addWidget(QLabel("lvl"))
         row.addLayout(col)
@@ -80,6 +82,9 @@ class Deck1Panel(QWidget):
 
     def set_level(self, v):
         self.level.set_level(v)
+
+    def set_clip(self, on: bool):
+        self.clip_label.setText("<b style='color:#e53935'>CLIP</b>" if on else "")
 
     def set_values(self, values):
         for k, v in values.items():
@@ -126,7 +131,7 @@ class MainWindow(QMainWindow):
         hub.state_changed.connect(self.refresh)
         hub.strip_hit.connect(self._hit)
         hub.levels.connect(self._levels)
-        hub.clip.connect(lambda on: self.master.set_clip(on, estimated=not self.hub.loopback))
+        hub.clip.connect(self.master.set_clip)               # the master's clip is Sonic Pi's estimate
         hub.audio_frame.connect(self._audio)
         hub.clock.connect(self._clock)
         hub.deck1.connect(self.deck1.set_values)
@@ -209,9 +214,16 @@ class MainWindow(QMainWindow):
             w.set_level(levels.get(n, 0))
         self.master.set_level(levels.get("master", 0))
         self.deck1.set_level(levels.get("deck1", 0))
+        self.deck1.set_clip(levels.get("deck1_clip", False))
 
     def _audio(self, frame):
-        self.top.loopback.setText("" if frame else "no loopback (meters estimated)")
+        if frame is None:
+            note = "no loopback (meters estimated)"
+        elif frame.silent:
+            note = "loopback silent: check PC MASTER OUT and the Mac's output device"
+        else:
+            note = ""
+        self.top.loopback.setText(note)
         if frame:
             snap = getattr(self, "_snap", None)
             bpm = snap.bpm if snap else 120.0

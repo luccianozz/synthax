@@ -5,6 +5,7 @@ buffers; `read()` (called on the Qt thread once per tick) does the math.
 """
 import math
 import threading
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,6 +17,8 @@ FFT_N = 2048
 RMS_SECONDS = 0.05
 CLIP_PEAK = 0.99
 SPECTRUM_RELEASE = 0.8
+STALE_SECONDS = 0.5      # no block for this long: the stream died (PortAudio rarely tells us)
+SILENT_SECONDS = 3.0     # exact zeros for this long: the loopback exists but nothing feeds it
 
 
 def band_edges(rate: int, n: int = BANDS) -> list:
@@ -33,11 +36,15 @@ class AudioFrame:
     bands: list           # per envelope step: (low, mid, high) energy shares, sum 1 (0,0,0 for silence)
     rate: int
     dropped: int
+    silent: bool = False  # loopback delivering only zeros for a while (routing is off)
 
 
 class AudioMonitor:
-    def __init__(self, device_substring="BlackHole", envelope_hz=30, envelope_seconds=130):
+    def __init__(self, device_substring="BlackHole", envelope_hz=30, envelope_seconds=130, clock=time.monotonic):
         self.device_substring = device_substring
+        self.clock = clock
+        self._last_block_t = None
+        self._last_nonzero_t = None
         self.envelope_hz = envelope_hz
         self.envelope_len = int(envelope_hz * envelope_seconds)
         self.alive = False
@@ -57,7 +64,13 @@ class AudioMonitor:
     # ---- lifecycle -------------------------------------------------------
 
     def open(self) -> bool:
+        self.close()
         try:
+            try:
+                sd._terminate()          # PortAudio lists devices once; a BlackHole that appeared later needs a rescan
+                sd._initialize()
+            except Exception:
+                pass
             devices = sd.query_devices()
             idx = next(i for i, d in enumerate(devices)
                        if self.device_substring in d["name"] and d["max_input_channels"] > 0)
@@ -92,6 +105,8 @@ class AudioMonitor:
         self._env_bands = np.zeros((self.envelope_len, 3), dtype="float32")
         self._step_buf = []
         self._env_acc, self._env_samples, self._dropped, self._peak = 0.0, 0, 0, 0.0
+        self._last_block_t = self.clock()
+        self._last_nonzero_t = self.clock()
         self._spectrum = np.zeros(BANDS)
         self._edges = band_edges(rate)
         self.alive = True
@@ -118,12 +133,18 @@ class AudioMonitor:
             if status:
                 self._dropped += 1
             n = len(block)
+            if n == 0:
+                return
+            now = self.clock()
+            self._last_block_t = now
+            if np.any(block):
+                self._last_nonzero_t = now
             if n >= FFT_N:
                 self._ring[:] = block[-FFT_N:]
             else:
                 self._ring = np.roll(self._ring, -n, axis=0)
                 self._ring[-n:] = block
-            self._peak = float(np.max(np.abs(block))) if n else 0.0
+            self._peak = max(self._peak, float(np.max(np.abs(block))))   # kept until read(): no transient is missed
             # envelope: one peak value per 1/envelope_hz seconds
             step = self.rate / self.envelope_hz
             pos = 0
@@ -158,10 +179,16 @@ class AudioMonitor:
         if not self.alive or self._ring is None:
             return None
         with self._lock:
+            now = self.clock()
+            if now - self._last_block_t > STALE_SECONDS:
+                self.alive = False           # callbacks stopped: device gone or stream dead
+                return None
+            silent = now - self._last_nonzero_t > SILENT_SECONDS
             ring = self._ring.copy()
             env = self._env.copy()
             env_bands = self._env_bands.copy()
             peak, dropped = self._peak, self._dropped
+            self._peak = 0.0
         win = max(1, int(self.rate * RMS_SECONDS))
         tail = ring[-win:]
         rms = tuple(float(math.sqrt(np.mean(tail[:, c] ** 2))) for c in (0, 1))
@@ -178,4 +205,5 @@ class AudioMonitor:
         self._spectrum = np.maximum(bands, self._spectrum * SPECTRUM_RELEASE)
         self._spectrum[self._spectrum < 1e-4] = 0.0
         return AudioFrame(rms=rms, peak=peak, clip=peak >= CLIP_PEAK, spectrum=self._spectrum.tolist(),
-                          envelope=env.tolist(), bands=[tuple(b) for b in env_bands.tolist()], rate=self.rate, dropped=dropped)
+                          envelope=env.tolist(), bands=[tuple(b) for b in env_bands.tolist()], rate=self.rate, dropped=dropped,
+                          silent=silent)
