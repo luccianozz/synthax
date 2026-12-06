@@ -1,4 +1,6 @@
 """Hear Rekordbox through a loopback device (BlackHole): levels, clip, spectrum, envelope.
+M12: with 4 channels, channels 3-4 are Sonic Pi's post-fader mix (its own levels, clip,
+spectrum and silence) and the two pairs summed give the MIX clip.
 
 The sounddevice callback runs on its own thread and only writes into ring
 buffers; `read()` (called on the Qt thread once per tick) does the math.
@@ -19,11 +21,23 @@ CLIP_PEAK = 0.99
 SPECTRUM_RELEASE = 0.8
 STALE_SECONDS = 0.5      # no block for this long: the stream died (PortAudio rarely tells us)
 SILENT_SECONDS = 3.0     # exact zeros for this long: the loopback exists but nothing feeds it
+DECK1_MIX_GAIN = 1.0     # deck 1's pair in the MIX sum. Measured 2026-12-06: PC MASTER OUT carries what
+                         # Rekordbox sends into the DDJ-400 (same peak with MASTER LEVEL at red or at half)
 
 
 def band_edges(rate: int, n: int = BANDS) -> list:
     hi = min(F_HI, rate / 2)
     return [F_LO * (hi / F_LO) ** (i / n) for i in range(n + 1)]
+
+
+@dataclass
+class SideFrame:
+    """Sonic Pi's pair (BlackHole 3-4)."""
+    rms: tuple
+    peak: float
+    clip: bool
+    spectrum: list
+    silent: bool
 
 
 @dataclass
@@ -37,6 +51,8 @@ class AudioFrame:
     rate: int
     dropped: int
     silent: bool = False  # loopback delivering only zeros for a while (routing is off)
+    sonic: SideFrame | None = None   # M12: Sonic Pi's pair, when the device has 4+ channels
+    mix_clip: bool = False           # deck 1 + Sonic Pi summed sample by sample reaches full scale
 
 
 class AudioMonitor:
@@ -72,11 +88,11 @@ class AudioMonitor:
             except Exception:
                 pass
             devices = sd.query_devices()
-            idx = next(i for i, d in enumerate(devices)
-                       if self.device_substring in d["name"] and d["max_input_channels"] > 0)
+            found = [i for i, d in enumerate(devices) if self.device_substring in d["name"] and d["max_input_channels"] > 0]
+            idx = max(found, key=lambda i: devices[i]["max_input_channels"])   # BlackHole 16ch over 2ch
             rate = int(devices[idx]["default_samplerate"])
             self._start_fake(rate)
-            self._stream = sd.InputStream(device=idx, channels=min(2, devices[idx]["max_input_channels"]),
+            self._stream = sd.InputStream(device=idx, channels=min(4, devices[idx]["max_input_channels"]),
                                           samplerate=rate, blocksize=1024, dtype="float32",
                                           callback=self._cb, finished_callback=self._finished)
             self._stream.start()
@@ -108,6 +124,10 @@ class AudioMonitor:
         self._last_block_t = self.clock()
         self._last_nonzero_t = self.clock()
         self._spectrum = np.zeros(BANDS)
+        self._ring1 = None           # Sonic Pi's pair: created by the first 4-channel block
+        self._peak1 = self._mix_peak = 0.0
+        self._last_nonzero1_t = self.clock()
+        self._spectrum1 = np.zeros(BANDS)
         self._edges = band_edges(rate)
         self.alive = True
 
@@ -128,8 +148,11 @@ class AudioMonitor:
             block = block[:, None]
         if block.shape[1] == 1:
             block = np.repeat(block, 2, axis=1)
+        sonic = block[:, 2:4] if block.shape[1] >= 4 else None
         block = block[:, :2]
         with self._lock:
+            if sonic is not None and len(sonic):
+                self._fold_sonic(block, sonic)
             if status:
                 self._dropped += 1
             n = len(block)
@@ -163,6 +186,37 @@ class AudioMonitor:
                     self._env_bands[-1] = self._band_shares(np.concatenate(self._step_buf))
                     self._env_acc, self._env_samples, self._step_buf = 0.0, 0, []
 
+    def _fold_sonic(self, deck1, sonic):
+        """Sonic Pi's pair and the MIX sum (lock held)."""
+        n = len(sonic)
+        if self._ring1 is None:
+            self._ring1 = np.zeros((FFT_N, 2), dtype="float32")
+        if n >= FFT_N:
+            self._ring1[:] = sonic[-FFT_N:]
+        else:
+            self._ring1 = np.roll(self._ring1, -n, axis=0)
+            self._ring1[-n:] = sonic
+        if np.any(sonic):
+            self._last_nonzero1_t = self.clock()
+        self._peak1 = max(self._peak1, float(np.max(np.abs(sonic))))
+        self._mix_peak = max(self._mix_peak, float(np.max(np.abs(deck1 * DECK1_MIX_GAIN + sonic))))
+
+    def _bands(self, ring, prev):
+        """Smoothed dB spectrum of a ring, releasing slowly from `prev`."""
+        mono = ring.mean(axis=1)
+        mag = np.abs(np.fft.rfft(mono * np.hanning(len(mono)))) / (len(mono) / 2)
+        freqs = np.fft.rfftfreq(len(mono), 1 / self.rate)
+        bands = np.zeros(BANDS)
+        for i in range(BANDS):
+            sel = (freqs >= self._edges[i]) & (freqs < self._edges[i + 1])
+            if sel.any():
+                bands[i] = float(np.max(mag[sel]))
+        # dB scale: -60 dBFS .. 0 dBFS -> 0 .. 1, so real music (around -30 dB per band) is visible
+        bands = np.clip((20 * np.log10(np.maximum(bands, 1e-6)) + 60) / 60, 0, 1)
+        out = np.maximum(bands, prev * SPECTRUM_RELEASE)
+        out[out < 1e-4] = 0.0
+        return out
+
     def _band_shares(self, mono):
         """Energy shares of lows (<200 Hz), mids, highs (>4 kHz) in one envelope step."""
         if len(mono) < 16 or not np.any(mono):
@@ -189,21 +243,20 @@ class AudioMonitor:
             env_bands = self._env_bands.copy()
             peak, dropped = self._peak, self._dropped
             self._peak = 0.0
+            ring1 = None if self._ring1 is None else self._ring1.copy()
+            peak1, mix_peak = self._peak1, self._mix_peak
+            self._peak1 = self._mix_peak = 0.0
+            silent1 = now - self._last_nonzero1_t > SILENT_SECONDS
         win = max(1, int(self.rate * RMS_SECONDS))
         tail = ring[-win:]
         rms = tuple(float(math.sqrt(np.mean(tail[:, c] ** 2))) for c in (0, 1))
-        mono = ring.mean(axis=1)
-        mag = np.abs(np.fft.rfft(mono * np.hanning(len(mono)))) / (len(mono) / 2)
-        freqs = np.fft.rfftfreq(len(mono), 1 / self.rate)
-        bands = np.zeros(BANDS)
-        for i in range(BANDS):
-            sel = (freqs >= self._edges[i]) & (freqs < self._edges[i + 1])
-            if sel.any():
-                bands[i] = float(np.max(mag[sel]))
-        # dB scale: -60 dBFS .. 0 dBFS -> 0 .. 1, so real music (around -30 dB per band) is visible
-        bands = np.clip((20 * np.log10(np.maximum(bands, 1e-6)) + 60) / 60, 0, 1)
-        self._spectrum = np.maximum(bands, self._spectrum * SPECTRUM_RELEASE)
-        self._spectrum[self._spectrum < 1e-4] = 0.0
+        self._spectrum = self._bands(ring, self._spectrum)
+        sonic = None
+        if ring1 is not None:
+            tail1 = ring1[-win:]
+            self._spectrum1 = self._bands(ring1, self._spectrum1)
+            sonic = SideFrame(rms=tuple(float(math.sqrt(np.mean(tail1[:, c] ** 2))) for c in (0, 1)), peak=peak1,
+                              clip=peak1 >= CLIP_PEAK, spectrum=self._spectrum1.tolist(), silent=silent1)
         return AudioFrame(rms=rms, peak=peak, clip=peak >= CLIP_PEAK, spectrum=self._spectrum.tolist(),
                           envelope=env.tolist(), bands=[tuple(b) for b in env_bands.tolist()], rate=self.rate, dropped=dropped,
-                          silent=silent)
+                          silent=silent, sonic=sonic, mix_clip=mix_peak >= CLIP_PEAK)

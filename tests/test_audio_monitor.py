@@ -139,3 +139,57 @@ def test_peak_is_kept_until_read():
     assert m.read().clip is True
     m.process(np.full((1024, 2), 0.1, dtype="float32"))
     assert m.read().clip is False
+
+
+# ---- M12: Sonic Pi's pair (channels 3-4) and the MIX sum ----
+
+def tone4(f0, f1, rate, n, amp0=1.0, amp1=1.0):
+    return np.concatenate([tone(f0, rate, n, amp0), tone(f1, rate, n, amp1)], axis=1)
+
+
+def band_of(freq, rate):
+    e = band_edges(rate)
+    return next(i for i in range(len(e) - 1) if e[i] <= freq < e[i + 1])
+
+
+def test_four_channels_give_two_pairs():
+    m = AudioMonitor(); m._start_fake(rate=48000)
+    m.process(tone4(1000, 200, 48000, 4800, amp0=0.5, amp1=0.25))
+    f = m.read()
+    assert abs(f.rms[0] - 0.5 / math.sqrt(2)) < 0.02                 # pair 0 as before
+    assert abs(f.sonic.rms[0] - 0.25 / math.sqrt(2)) < 0.02 and not f.sonic.clip and not f.sonic.silent
+    assert f.sonic.spectrum[band_of(200, 48000)] > max(f.sonic.spectrum[band_of(1000, 48000):])   # pair 1's own spectrum
+
+
+def test_two_channels_give_no_sonic():
+    m = AudioMonitor(); m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 4800))
+    f = m.read()
+    assert f.sonic is None and f.mix_clip is False
+
+
+def test_three_channels_give_deck1_only():                      # Review Focus 1
+    m = AudioMonitor(); m._start_fake(rate=48000)
+    m.process(np.ones((4800, 3), dtype="float32") * 0.3)
+    f = m.read()
+    assert f.sonic is None and abs(f.rms[0] - 0.3) < 1e-6
+
+
+def test_sonic_clip_and_silence_are_per_side():
+    t = [0.0]; m = AudioMonitor(clock=lambda: t[0]); m._start_fake(rate=48000)
+    block = np.zeros((2048, 4), dtype="float32"); block[:, 2:] = 0.995
+    m.process(block)
+    f = m.read()
+    assert f.sonic.clip and not f.clip and f.sonic.silent is False
+    for i in range(10):
+        t[0] = 0.4 * (i + 1); m.process(np.zeros((2048, 4), dtype="float32"))
+    assert m.read().sonic.silent is True
+
+
+def test_mix_clip_sums_pairs():                                    # Review Focus 5
+    m = AudioMonitor(); m._start_fake(rate=48000)
+    m.process(np.full((1024, 4), 0.6, dtype="float32"))           # neither side clips, the sum does
+    f = m.read()
+    assert f.mix_clip and not f.clip and not f.sonic.clip
+    m.process(np.full((1024, 4), 0.3, dtype="float32"))
+    assert m.read().mix_clip is False
