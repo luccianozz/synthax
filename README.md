@@ -57,6 +57,7 @@ All three pass: hybrid mode is built in M5. Any failure: studio mode stays the w
 | Strip mechanics | Pass, with fixes | Live EQ control works. Sonic Pi handles about one OSC message per loop pass, so the hub sends at most 20 updates/s per control. Send to `127.0.0.1`, not `localhost` (it resolves to IPv6). |
 | Link and hit timing | Pass | Hits arrive 0.13 beat early, steady: `HIT_OFFSET_BEATS` in `hybrid/hub.py`. |
 | M6 MIDI capture (2026-12-06) | Pass | Tempo slider ch 2 CC 0/32 (bottom = 127 = faster). SHIFT ch 2 n63. Crossfader ch 7 CC 31/63 (left = 0). BEAT FX on ch 5: CH SELECT n16 = 1, n17 = 2, n20 = MASTER; FX ON n99; level CC 2/34; BEAT ◀ n74, ▶ n75. LOOP IN/OUT/4BEAT ch 2 n77/n16/n17. Log: `spike/midi_m6.csv` |
+| M8 BEAT JUMP pads (2026-12-06) | Pass | Deck 2 pads in BEAT JUMP mode: ch 10 notes 32-39 (pad 1 = 32). Log: `spike/midi_m8.csv` |
 | M6 LEDs | Pass | Deck 2 CUE: ch 2 n84 vel 127. Deck 2 pads: ch 10 notes 0-7 vel 127 (deck 1 pads: ch 8). SHIFT+pad sends ch 11. With Rekordbox running the hub's 2 s refresh keeps them right; Rekordbox darkens them only while SHIFT is held. Without any host the DDJ-400 starts a demo light show after a while, which confuses LED tests. |
 
 ## Hybrid mode: how to run
