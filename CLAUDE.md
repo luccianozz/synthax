@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A Pioneer DDJ-400 setup that mixes Rekordbox (deck 1) with Sonic Pi 5 (deck 2). `hybrid_check.py` + `check3_link.rb` are the feasibility checks (README "Results"). `hybrid/` is the mixer (Python hub + PySide6 window); `sonicpi/strip.rb` is the Sonic Pi side. Design and decisions: `docs/superpowers/specs/2026-12-05-hybrid-mode-design.md`, plan: `docs/superpowers/plans/2026-12-05-hybrid-mode.md`. `spike/` is throwaway test code.
+
+## Commands
+
+```bash
+pip3 install -r requirements.txt
+python3 -m pytest -q                                   # all tests (Qt runs offscreen via tests/conftest.py)
+python3 -m pytest tests/test_hub.py::test_pad_toggles_strip_by_order -v
+python3 -m hybrid                                      # the mixer (needs Sonic Pi + Rekordbox running)
+python3 hybrid_check.py devices|midi|audio             # hardware checks, see README
+```
+
+`tests/test_strip_rb.py` runs `tests/ruby/strip_check.rb` with Sonic Pi's bundled Ruby (`/Volumes/Sonic Pi/Sonic Pi.app/.../native/ruby/bin/ruby`) and skips when no Ruby is found. It loads `strip.rb` outside Sonic Pi with stubs for `control`, `hz_to_midi`, `fx_names` and Sonic Pi's `Numeric#clamp` patch.
+
+## Architecture
+
+```
+DDJ-400 MIDI ──▶ Hub (hybrid/hub.py, Qt thread) ◀──▶ MainWindow (hybrid/ui/)
+                   │ OSC → 127.0.0.1:4560 (CoalescingSender, 20 Hz/control)
+                   ▼                 ▲ OSC ← :4561  /hub/song, /hub/register, /hub/hit
+                Sonic Pi + sonicpi/strip.rb ──▶ DDJ-400 outs 1-2 (speakers), 3-4 (headphones)
+Rekordbox ◀── Ableton Link ──▶ Sonic Pi, Hub (hybrid/link_clock.py)
+```
+
+- **One state, one thread.** `MixerState` (`state.py`) is owned by the Hub on the Qt thread. mido callbacks and the OSC server emit Qt signals (`_midi_in`, `_osc_in`) to cross threads; never touch state from those threads.
+- **OSC protocol** is in `osc_proto.py` (docstring lists every address). `/mix/master` carries 6 fields; any field the hub hasn't learned since start is sent as `KEEP` (-1000) so a restarted hub never resets what Sonic Pi plays.
+- **Run boundary:** each Sonic Pi Run sends `/hub/song` then one `/hub/register` per strip; the hub resets order on `/hub/song` and resends full strip state on every register. The OSC server must stay single-threaded (`BlockingOSCUDPServer`) to keep that order.
+- **Hardware vs screen:** master controls use `SoftTakeover` (a knob takes over only once it passes the screen value). `Hub.screen_edit(fn, soft_keys, master_fields)` sends only what the edit changed.
+- **Mix files:** `mixes/<song>.mix.json`, auto-saved (debounced); `load_mix` cleans types/ranges/unknown fx and renames corrupt files to `.bad`. Master volume is never restored (always starts at 0).
+- **Sonic Pi side (`strip.rb`):** `strip :name do … end` wraps a `live_loop` in, outermost first: master `:level` (deck 2 fader) → `:sound_out_stereo` to outs 3-4 (CUE, pre-fader post-EQ) → 4 stacked master `:eq` (allows -60 dB kill) → strip `:level` → strip `:eq` → user fx → body. Live values live in Ruby globals `$__mix_*`; three guarded control loops (`__mix_in_strip/master/fx`) apply OSC to running nodes via `__mix_apply_*`.
+
+## Sonic Pi pitfalls (each one broke the live test)
+
+- Sonic Pi patches Ruby core: `Numeric#clamp/min/max` take one argument; `fx_names` returns a RingVector (use `.to_a`). Clamp with `[[x, lo].max, hi].min`, use `.to_f` before dividing.
+- An exception inside a `live_loop` stops it for good: wrap control code in `__mix_guard`, validate anything that reaches `with_fx`.
+- A `define :x` in any buffer replaces a method named `x` for all buffers until restart (the user's toolkit defines `mix`, hence `song`).
+- `fx_sound_out_stereo`: headphone copy = in × `pre_amp` × `pre_mix`; pass-through = in × `pre_amp` × `amp`. Gate CUE with `pre_mix` only. Synthdef graphs: `Sonic Pi.app/Contents/Resources/etc/synthdefs/graphviz/`.
+- Send OSC to `127.0.0.1`, not `localhost` (resolves to IPv6). `run_file` runs in parallel with the buffer, so don't `run_file` the library from a song.
+- Sonic Pi handles about one OSC message per loop pass: rate-limit, don't send per MIDI step.
+- `:eq` gains are -1..1 (= ±15 dB), frequencies are MIDI notes (`hz_to_midi`).
+- python-osc 1.10 sends a handler's return value back as a reply: OSC handlers must return `None`.
+
+## Working with the live rig
+
+- Sonic Pi errors with full backtraces: `~/.sonic-pi/log/spider.log`. Run diagnostic code without touching the user's buffers by sending `/run-code [token, code]` to the spider port (port and token in `~/.sonic-pi/log/gui.log`, they change each boot); report results with `osc_send` to a spare port (e.g. 4562).
+- After editing `strip.rb`, reload it with a standalone `run_file` and Run the song again (running loops keep the old code).
+- The user's Sonic Pi buffers (`~/.sonic-pi/store/default/workspace_*.spi`, history in that folder's `.git`) contain their own music; check one is empty before asking them to paste into it.
+- Keep Rekordbox deck 2 empty: deck 2's pads (HOT CUE, ch 10 notes 0-7) and fader drive both Rekordbox and the mixer. The CUE LED belongs to Rekordbox and can be out of step with the hub's CUE (realign with the window's CUE button).
+- Sonic Pi's Link button must be switched on after each restart (it shows 60 BPM otherwise).
