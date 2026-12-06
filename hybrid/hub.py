@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 import mido
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from pythonosc import dispatcher, osc_server
 
 from hybrid.leds import LedWriter
@@ -65,6 +65,8 @@ class Hub(QObject):
         self.tempo_centre = 120.0
         self._tempo_centred = False     # set once Link has a session to centre on
         self._last_set_bpm = None       # what the slider last set; a different Link tempo means an outside change
+        self._ramp_timer_factory = lambda ms, fn: QTimer.singleShot(ms, fn)
+        self._ramp_serial = 0
         self.fx_known = False           # beat FX values seen from hardware/screen; before that, never sent
         # Master fields the hub has a real value for (hardware or screen). Others go
         # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
@@ -372,6 +374,30 @@ class Hub(QObject):
             self.send(*strip_msg(s))
             self.send(*fx_msg(s))
         self._fx_changed()
+
+    def ramp_tempo(self, target: float, seconds: float = 2.0):
+        """Move the Link session tempo to `target` in small steps (a step change
+        makes Sonic Pi's loops fall behind and die), then re-centre the slider."""
+        if not self.link:
+            return
+        self._ramp_serial += 1
+        serial = self._ramp_serial
+        start = self.link.read().bpm
+        steps = max(1, int(seconds / 0.05))
+        state = {"i": 0}
+
+        def step():
+            if serial != self._ramp_serial:
+                return
+            state["i"] += 1
+            bpm = start + (target - start) * min(1.0, state["i"] / steps)
+            self.link.set_tempo(bpm)
+            self._last_set_bpm = bpm
+            if state["i"] < steps:
+                self._ramp_timer_factory(50, step)
+            else:
+                self.centre_tempo()
+        step()
 
     def centre_tempo(self):
         """Make the slider's centre the current Link tempo. The slider is re-armed:

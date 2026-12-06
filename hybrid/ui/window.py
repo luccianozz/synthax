@@ -1,6 +1,6 @@
 """Main mixer window: top bar, deck 1 panel, one strip per loop, master strip."""
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from hybrid.midi_map import Action
@@ -32,10 +32,17 @@ class TopBar(QWidget):
         self.error = QLabel("")
         self.error.setStyleSheet("color: #e53935")
         self.centre_button = QPushButton("Centre tempo")
+        self.tempo_entry = QDoubleSpinBox()
+        self.tempo_entry.setRange(60.0, 200.0)
+        self.tempo_entry.setDecimals(1)
+        self.tempo_entry.setValue(120.0)
+        self.tempo_entry.setFixedWidth(80)
+        self.tempo_set = QPushButton("Set")
+        self.tempo_set.setToolTip("Ramp the Link session tempo to this BPM over 2 s (Rekordbox and Sonic Pi follow)")
         self.loopback = QLabel("")
         self.loopback.setStyleSheet("color: #888")
         lay = QHBoxLayout(self)
-        for w in (self.bpm, self.centre_button, self.position, QLabel("·"), self.phrase, self.phrase_button):
+        for w in (self.bpm, self.centre_button, self.tempo_entry, self.tempo_set, self.position, QLabel("·"), self.phrase, self.phrase_button):
             lay.addWidget(w)
         lay.addStretch()
         lay.addWidget(self.loopback)
@@ -127,6 +134,7 @@ class MainWindow(QMainWindow):
         hub.sonic_pi_error.connect(self.top.error.setText)
         hub.pending_changed.connect(self._pending)
         self.top.centre_button.clicked.connect(self._centre_tempo)
+        self.top.tempo_set.clicked.connect(lambda: hub.ramp_tempo(self.top.tempo_entry.value()))
         self.top.phrase_button.clicked.connect(self._mark_phrase)
         hub.scenes_changed.connect(lambda: self.scenes.set_scenes(hub.state.scenes))
         self.scenes.recall.connect(hub.recall_scene)

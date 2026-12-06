@@ -501,3 +501,23 @@ def test_audio_dies_falls_back_and_retries(hub):            # Review Focus 2
     hub.tick()
     hub.tick()
     assert hub.audio.opens == 1 and not hub.loopback and frames[-1] is None
+
+
+def test_ramp_tempo_steps_gradually_and_recentres(hub_with_link):
+    hub, link = hub_with_link
+    link.bpm = 137.0
+    hub.start()
+    ticks = []
+    hub._ramp_timer_factory = lambda ms, fn: ticks.append(fn)
+    hub.ramp_tempo(125.0, seconds=1.0)
+    assert ticks and link.set_calls                            # first step applied at once
+    assert 125 < link.set_calls[-1] < 137                      # not a jump
+    for _ in range(60):
+        if ticks:
+            ticks.pop(0)()
+    assert abs(link.set_calls[-1] - 125.0) < 1e-6
+    assert hub.tempo_centre == 125.0 and hub.takeover["tempo"].target == 0.5
+
+
+def test_ramp_tempo_without_link_is_noop(hub):
+    hub.ramp_tempo(125.0)                                     # no link: nothing to do, no raise

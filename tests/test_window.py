@@ -134,3 +134,14 @@ def test_window_loopback_note_and_frames(qapp):
     frame = AudioFrame(rms=(0.2, 0.3), peak=0.4, clip=False, spectrum=[0.1] * 32, envelope=[0.0, 0.5], bands=[(0, 0, 0), (0.5, 0.3, 0.2)], rate=48000, dropped=0)
     hub.audio_frame.emit(frame)
     assert w.waveform.envelope[-1] == 0.5 and w.master.eq.spectrum is not None
+
+
+def test_window_tempo_entry_ramps(qapp):
+    from tests.fakes import FakeLink
+    link = FakeLink(bpm=137.0, peers=1)
+    hub = Hub(MixerState(), send=lambda a, b: None, osc_port=0, link=link)
+    hub._ramp_timer_factory = lambda ms, fn: None
+    w = MainWindow(hub)
+    w.top.tempo_entry.setValue(125.0)
+    w.top.tempo_set.click()
+    assert link.set_calls and link.set_calls[-1] < 137.0
