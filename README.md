@@ -179,6 +179,7 @@ strip plays always, and Sonic Pi's log says `mixer: blocks ignored for <strip>: 
   Without the mixer, bar 1 is the bar the Run started in, and a Run after Stop starts
   again at bar 1 (a re-Run while playing keeps counting); without Link peers the mixer
   neither marks nor sends.
+- **Jump:** click a bar in the timeline to play from it: the next bar line becomes that bar (a real mark, so a re-Run keeps it). Needs Link peers.
 - Demo: `sonicpi/demo_blocks.rb`.
 
 ## Hybrid mode: how to run
