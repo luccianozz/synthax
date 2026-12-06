@@ -66,6 +66,7 @@ All three pass: hybrid mode is built in M5. Any failure: studio mode stays the w
 | M12 deck 1 mix gain (2026-12-06) | 1.0 | PC MASTER OUT peaks 0.35-0.37 whether the DDJ-400 MASTER LEVEL knob is at red or at half: the knob acts after the digital stage, so PC MASTER OUT is what Rekordbox sends into the DDJ and the digital sum needs no gain. |
 | M12 without the DDJ-400 (2026-12-06) | Needs the switch | Sonic Pi Out without the DDJ-400 never starts its audio thread (no clock). A second aggregate **Sonic Pi Laptop** (MacBook Pro Speakers 1-2 clock, BlackHole 16ch 3-18), `num_outputs = 6`, loop copy on output **5** = BlackHole 3-4: boots, plays on the Mac speakers, tone on BlackHole 3-4 (0.354). Each failed boot leaves its audio server running: `pkill -f "Sonic Pi - SuperSonic"` before the next try. |
 | M12 end to end (2026-12-06) | Pass | Sonic Pi rebooted on Sonic Pi Out: init.rb set `$__mix_loop_out = 7`; `demo_deep_minimal.rb` on BlackHole 3-4. Master CLIP lit real (not "est."): Sonic Pi's own mix peaked 1.1-6.2, i.e. up to +15 dB over full scale with deck 2's fader up and EQ centred (the demo's levels are hot); deck 1's CLIP stayed off; MIX CLIP lit. Fader down: master meter to 0. Stop: meter to 0, no "Sonic Pi silent" note. Mac output on the speakers: "deck 1 silent". After Sonic Pi's restart the Link session took its 60 BPM; reset with the mixer's tempo box, and the hat loop died once during that glide (the known tempo-jump pitfall), not again in 2 minutes at steady tempo. |
+| M13 deferred minors (2026-12-06) | Pass | Ten-strip check song: `strip :y, from: "3"` logs `mixer: blocks ignored for y`; `strip :x, to: 2` plays bars 1-2 only; `(ring …).tick` shows `tick :default` and `tick(:bar)` shows `tick :bar` in the Inspector; a zero-argument `with_fx` lambda runs; the timeline's ten rows scroll and stay readable. Without the mixer, Stop + Run restarts at bar 1 (181 → 1.6) and a re-Run while playing keeps counting (5.8 → 7.1). Found: a Run that builds many mixer chains at once (ten strips, or any Run while Sonic Pi's audio server has paused after a minute idle) can lose loops to "thread got too far behind time"; a re-Run that builds nothing is clean. Not changed by M13. |
 
 ## Hearing Rekordbox (M9): the live waveform and real meters
 
@@ -116,8 +117,8 @@ stay estimates. Setup, once:
 
 **With or without the controller:** `python3 -m hybrid.sonic_pi_audio ddj` or `laptop`
 switches Sonic Pi between the two aggregates (Sonic Pi Out does not start without the
-DDJ-400: it has no clock). Quit and reopen Sonic Pi after switching. In laptop mode leave
-the window's CUE off: the headphone copy would land on deck 1's loopback pair. If Sonic
+DDJ-400: it has no clock). Quit and reopen Sonic Pi after switching. In laptop mode there
+is no headphone cue (the strips build no CUE node there). If Sonic
 Pi then fails to boot, a failed boot left its audio server running: run
 `pkill -f "Sonic Pi - SuperSonic"` and open it again.
 
@@ -139,8 +140,9 @@ Click **Inspector** in the top bar. The panel shows, live and without changing y
   is applied in Sonic Pi at once (live only, not saved).
 - **Per strip**: the last `synth` / `sample` / `play` call with its options, with later
   `control` changes overlaid (the kick reads `note 25` while it plays d1); the code's own
-  `with_fx` with their options; `tick :key` counters (`ring.tick` is a ring method, not
-  shown; `play` shows one row per synth with the note as an option). Calls outside any strip (plain
+  `with_fx` with their options; tick counters by name (`tick :bar`, and `ring.tick` /
+  `[...].tick` as `tick :default` or their key); `play` shows one row per synth with the
+  note as an option. Calls outside any strip (plain
   `live_loop` songs, `in_thread`) appear under **(other)**.
 
 Values flash when they change. Reports are rate-limited to 4 per second per setting, so
@@ -155,7 +157,11 @@ A strip can play only between bars of the song, "like blocks in Ableton, but fro
 strip :hat, from: 3 do … end                 # from bar 3 on
 strip :sub, from: 5, to: 12 do … end         # bars 5 to 12 (inclusive: 8 bars), then silent
 strip :drone, blocks: [[9, 16], [25, nil]] do … end   # two blocks, the second open-ended
+strip :pad, to: 16 do … end                  # bars 1 to 16
 ```
+
+A block option Sonic Pi can't use (`from: "17"`, `to:` before `from:`) is ignored, the
+strip plays always, and Sonic Pi's log says `mixer: blocks ignored for <strip>: …`.
 
 - Bars are 1-based and count from the **song start**: the **Phrase start** button in the
   window or **SHIFT + deck 2 CUE** on the controller, taken on the nearest bar boundary
@@ -167,8 +173,10 @@ strip :drone, blocks: [[9, 16], [25, nil]] do … end   # two blocks, the second
 - Re-Run keeps the arrangement (edit `from:` while playing and Run again); Stop + Run
   resumes from the current bar. A strip without blocks plays as before, never waits.
 - The **timeline** under the strips shows one row per strip, blocks lit while playing, the
-  playhead at the current bar; the top bar shows "bar N". Without the mixer, bar 1 is the
-  bar the Run started in; without Link peers the mixer neither marks nor sends.
+  playhead at the current bar; the top bar shows "bar N"; with many strips it scrolls.
+  Without the mixer, bar 1 is the bar the Run started in, and a Run after Stop starts
+  again at bar 1 (a re-Run while playing keeps counting); without Link peers the mixer
+  neither marks nor sends.
 - Demo: `sonicpi/demo_blocks.rb`.
 
 ## Hybrid mode: how to run
