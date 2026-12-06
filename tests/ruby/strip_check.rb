@@ -16,8 +16,14 @@ end
 $__mix_loop_out = nil   # M12: keep strip.rb from reading the machine's Sonic Pi audio config
 load File.expand_path("../../sonicpi/strip.rb", __dir__)
 $link_beat = 0.0   # M11: Link stubs, needed as soon as song() runs
-def __mix_link_beat_now = $link_beat         # real-time Link beat, replaced for the checks
+$now_beat = nil
+def __mix_link_beat_now = $now_beat || $link_beat   # real-time Link beat, replaced for the checks
 def __mix_link_beat_logical = $link_beat     # the thread's logical time as a Link beat
+$late = 0.0
+def __mix_late_by = $late                    # M14: seconds the thread trails real time
+$bps = 2.0
+def __mix_link_bps = $bps
+def current_sched_ahead_time = 0.5
 
 opts = __mix_eq_opts(100, -60, 1000, 0, 8000, 6, MIX_MASTER_EQ_NODES)
 raise "low kill split over 4 nodes: #{opts[:low_shelf]}" unless opts[:low_shelf] == -1.0
@@ -407,3 +413,31 @@ raise "fx block arity: #{got.inspect}" unless got == [:zero, FakeNode]
 raise "two-arg block rejected" unless (with_fx(:reverb) { |a, b| } rescue $!.message).to_s.include?("0 or 1 args")
 Object.send(:remove_method, :puts)
 puts "m13 ok"
+
+# ===== M14 late loops =====
+raise "next boundary after safe point" unless __mix_catch_up_beats(100.0, 105.0, 1.2) == 8.0      # safe 106.2 -> 108
+raise "on a boundary" unless __mix_catch_up_beats(100.0, 106.8, 1.2) == 8.0                      # safe 108.0 -> 108, not 112
+raise "never negative" unless __mix_catch_up_beats(110.0, 105.0, 1.2) >= 0.0
+$puts = []
+def puts(*a) = ($puts.concat(a.map(&:to_s)); nil)
+$slept.clear; $late = 0.1; __mix_catch_up(:k)
+raise "on time: no sleep" unless $slept.empty?
+$late = 3.0; $link_beat = 100.0; $now_beat = 105.0; $bps = 2.0; $__mix_late_logged.clear
+__mix_catch_up(:k)                                       # lead (0.5 + 0.1) * 2 = 1.2 beats
+raise "late: sleeps to bar 108: #{$slept.inspect}" unless $slept == [8.0]
+$slept.clear; $link_beat = 100.0; $bps = 3.0; __mix_catch_up(:k)   # 180 BPM: lead 1.8 -> safe 106.8 -> 108
+raise "tempo scales" unless $slept == [8.0]
+raise "logged once" unless $puts.count { |l| l.include?("mixer: k started late") } == 1
+def __mix_link_beat_now = raise("link down")
+$slept.clear; __mix_catch_up(:k)
+raise "link failure: no sleep, no raise" unless $slept.empty?
+def __mix_link_beat_now = $now_beat || $link_beat
+# late strip with blocks: catch up to beat 108 (link bar 27 = song bar 3 with start 25), then play at once
+$__mix_start_bar = 25; $link_beat = 100.0; $now_beat = 105.0; $bps = 2.0; $slept.clear; $body_runs = 0
+strip(:late_hat, from: 3) { $body_runs += 1 }
+raise "late strip with blocks: #{$slept.inspect} #{$body_runs}" unless $slept == [8.0] && $body_runs == 1
+$late = 0.0; $now_beat = nil
+song(:b)
+raise "song clears the late log" unless $__mix_late_logged.empty?
+Object.send(:remove_method, :puts)
+puts "m14 ok"

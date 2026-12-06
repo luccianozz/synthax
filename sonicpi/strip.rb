@@ -273,6 +273,7 @@ def song(name)
   $__mix_song = name.to_s
   $__mix_names = []
   $__mix_last_sent.clear          # the hub clears its strips on /hub/song: report unchanged calls again
+  $__mix_late_logged.clear
   # no hub mark: bar 1 = this Run's bar, unless strips are still playing (a re-Run keeps the song going)
   fresh = !$__mix_hub_start && $__mix_threads.values.none? { |t| t&.alive? }
   $__mix_start_bar = (__mix_link_beat_logical / MIX_BAR_BEATS).floor if $__mix_start_bar.nil? || fresh
@@ -318,6 +319,38 @@ def __mix_wait_bar
   with_bpm(:link) { sleep MIX_BAR_BEATS - phase }
 end
 
+# ---- late passes (M14) ----
+# Building a strip's chain costs ~0.6 s of real time at Run (each with_fx waits for the
+# server twice) while the Run's logical clock stands still, so later strips start late and
+# Sonic Pi kills a thread more than sched_ahead + 1 s behind. A late pass skips forward to
+# the first Link bar boundary safely ahead of real time instead.
+MIX_LATE_SECONDS = 0.25
+MIX_LATE_MARGIN = 0.1
+$__mix_late_logged ||= {}
+
+def __mix_late_by = Process.clock_gettime(Process::CLOCK_REALTIME) - __get_spider_time.to_f
+def __mix_link_bps = @link_api.link_tempo.to_f / 60.0
+
+def __mix_catch_up_beats(beat_logical, beat_now, lead_beats)
+  target = ((beat_now + lead_beats) / MIX_BAR_BEATS).ceil * MIX_BAR_BEATS
+  [target - beat_logical, 0.0].max
+end
+
+def __mix_catch_up(name)
+  return unless __mix_late_by > MIX_LATE_SECONDS
+  begin
+    beats = __mix_catch_up_beats(__mix_link_beat_logical, __mix_link_beat_now,
+                                 (current_sched_ahead_time + MIX_LATE_MARGIN) * __mix_link_bps)
+  rescue StandardError
+    return                                    # no Link reading: play as is (Sonic Pi may still warn)
+  end
+  unless $__mix_late_logged[name]
+    $__mix_late_logged[name] = true
+    puts "mixer: #{name} started late, joining at the next bar"
+  end
+  with_bpm(:link) { sleep beats } if beats > 0
+end
+
 def strip(name, from: nil, to: nil, blocks: nil, &body)
   name = name.to_sym
   $__mix_blocks[name] = __mix_blocks(from, to, blocks, name)
@@ -329,6 +362,7 @@ def strip(name, from: nil, to: nil, blocks: nil, &body)
     use_osc *$__mix_hub
     Thread.current[:__mix_strip] = name
     $__mix_threads[name] = Thread.current
+    __mix_guard("late") { __mix_catch_up(name) }
     unless ($__mix_blocks[name] || []).empty?   # read each bar: a re-Run can change the blocks, even mid-wait
       __mix_guard("block") { __mix_wait_bar until __mix_in_block?($__mix_blocks[name] || [], __mix_song_bar(__mix_link_beat_logical)) }
     end
