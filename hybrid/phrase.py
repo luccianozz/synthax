@@ -7,6 +7,7 @@ class PhraseCounter:
     def __init__(self, length: int = 16, start_bar: int | None = None):
         self.length = length
         self.start_bar = start_bar
+        self.marked = False        # bar 1 set here (button/controller), not adopted from Sonic Pi
 
     def mark_start(self, bar: int):
         self.start_bar = bar
@@ -14,6 +15,7 @@ class PhraseCounter:
     def mark_nearest(self, beat: float):
         """A press just before beat 1 means that bar, not the one ending."""
         self.start_bar = round(beat / BAR_BEATS)
+        self.marked = True
 
     def adopt(self, song_bar: float, link_bar: float):
         """Sonic Pi says it is at this song position while we are at this Link position (hub restart).

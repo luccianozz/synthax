@@ -655,7 +655,7 @@ def test_start_and_bar_is_carry_fractions(hub_with_link, sent):   # review I3: w
     hub.phrase.mark_nearest(40.0)                             # bar 10 = song bar 1
     hub.handle_osc("/hub/song", ["b"])
     assert sent[-1] == ("/mix/start", [3.25])
-    hub.phrase.start_bar = None
+    hub.phrase.start_bar, hub.phrase.marked = None, False      # back to unmarked
     hub.handle_osc("/hub/bar_is", [4.25])
     assert hub.phrase.start_bar == 9
 
@@ -803,3 +803,21 @@ def test_levels_emitted_before_the_frame(hub):                     # M13: the wi
     hub.levels.connect(lambda _: order.append("levels")); hub.audio_frame.connect(lambda _: order.append("frame"))
     hub.tick()
     assert order == ["levels", "frame"]
+
+
+def test_adopted_bar_is_not_sent_as_a_mark(hub_with_link, sent):    # M13 review I1
+    hub, link = hub_with_link
+    link.beat = 48.0
+    hub.handle_osc("/hub/song", ["b"])
+    hub.handle_osc("/hub/bar_is", [1.0])                      # adopt Sonic Pi's bar 1 (link bar 12)
+    assert hub.phrase.start_bar == 12 and hub.phrase.marked is False
+    sent.clear()
+    hub.handle_osc("/hub/song", ["b"])                        # next Run: Sonic Pi still owns bar 1
+    assert not any(m[0] == "/mix/start" for m in sent)
+    link.beat = 80.0
+    hub.handle_osc("/hub/bar_is", [1.0])                      # Sonic Pi restarted its count (Stop + Run)
+    assert hub.phrase.start_bar == 20                         # the window follows
+    hub.handle_action(Action("phrase_mark", None, 1.0))       # a real mark: now the hub owns it
+    assert hub.phrase.marked is True and sent[-1][0] == "/mix/start"
+    hub.handle_osc("/hub/bar_is", [7.0])
+    assert hub.phrase.start_bar == 20                         # marked: Sonic Pi's answer is stale

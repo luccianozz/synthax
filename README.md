@@ -170,8 +170,9 @@ strip plays always, and Sonic Pi's log says `mixer: blocks ignored for <strip>: 
 - A block starts on beat 1 of its bar with the pattern at its start (Sonic Pi reads the Link
   grid itself). It ends at the end of the pass that reaches its last bar, so a 2-bar
   pattern finishes.
-- Re-Run keeps the arrangement (edit `from:` while playing and Run again); Stop + Run
-  resumes from the current bar. A strip without blocks plays as before, never waits.
+- Re-Run keeps the arrangement (edit `from:` while playing and Run again). Stop + Run
+  resumes from the current bar once you have marked bar 1; before any mark, a Run after
+  Stop starts again at bar 1. A strip without blocks plays as before, never waits.
 - The **timeline** under the strips shows one row per strip, blocks lit while playing, the
   playhead at the current bar; the top bar shows "bar N"; with many strips it scrolls.
   Without the mixer, bar 1 is the bar the Run started in, and a Run after Stop starts
