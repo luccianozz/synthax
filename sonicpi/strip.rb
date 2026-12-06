@@ -337,13 +337,17 @@ def __mix_catch_up_beats(beat_logical, beat_now, lead_beats)
 end
 
 def __mix_catch_up(name)
-  return unless __mix_late_by > MIX_LATE_SECONDS
+  late = __mix_late_by
+  return unless late > MIX_LATE_SECONDS
   begin
-    beats = __mix_catch_up_beats(__mix_link_beat_logical, __mix_link_beat_now,
-                                 (current_sched_ahead_time + MIX_LATE_MARGIN) * __mix_link_bps)
+    now, bps, sat = __mix_link_beat_now, __mix_link_bps, current_sched_ahead_time
   rescue StandardError
     return                                    # no Link reading: play as is (Sonic Pi may still warn)
   end
+  return unless now > 0 && bps > 0            # Link's RPCs return 0 when they fail: never sleep on a bogus beat
+  # The pass's own beat (at its logical time + sched_ahead) from the same reading: one RPC,
+  # and the sleep is bounded by the lateness plus one bar whatever Link answers.
+  beats = __mix_catch_up_beats(now + (sat - late) * bps, now, (sat + MIX_LATE_MARGIN) * bps)
   unless $__mix_late_logged[name]
     $__mix_late_logged[name] = true
     puts "mixer: #{name} started late, joining at the next bar"

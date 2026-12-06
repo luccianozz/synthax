@@ -425,12 +425,20 @@ raise "on time: no sleep" unless $slept.empty?
 $late = 3.0; $link_beat = 100.0; $now_beat = 105.0; $bps = 2.0; $__mix_late_logged.clear
 __mix_catch_up(:k)                                       # lead (0.5 + 0.1) * 2 = 1.2 beats
 raise "late: sleeps to bar 108: #{$slept.inspect}" unless $slept == [8.0]
-$slept.clear; $link_beat = 100.0; $bps = 3.0; __mix_catch_up(:k)   # 180 BPM: lead 1.8 -> safe 106.8 -> 108
-raise "tempo scales" unless $slept == [8.0]
+$slept.clear; $link_beat = 100.0; $bps = 3.0; __mix_catch_up(:k)   # 180 BPM: lead 1.8 -> safe 106.8 -> 108; pass at 105 - 2.5*3 = 97.5
+raise "tempo scales: #{$slept.inspect}" unless $slept == [10.5]
 raise "logged once" unless $puts.count { |l| l.include?("mixer: k started late") } == 1
+# M14 review I1: Link RPCs never raise, a failed reading is 0.0
+def __mix_link_beat_logical = 0.0
+$slept.clear; $link_beat = 100.0; $bps = 2.0; __mix_catch_up(:k)
+raise "logical reading lost: still one bar at most, not hours: #{$slept.inspect}" unless $slept == [8.0]
+def __mix_link_beat_logical = $link_beat
+def __mix_link_beat_now = 0.0
+$slept.clear; __mix_catch_up(:k)
+raise "now reading lost: no sleep" unless $slept.empty?
 def __mix_link_beat_now = raise("link down")
 $slept.clear; __mix_catch_up(:k)
-raise "link failure: no sleep, no raise" unless $slept.empty?
+raise "link raising: no sleep, no raise" unless $slept.empty?
 def __mix_link_beat_now = $now_beat || $link_beat
 # late strip with blocks: catch up to beat 108 (link bar 27 = song bar 3 with start 25), then play at once
 $__mix_start_bar = 25; $link_beat = 100.0; $now_beat = 105.0; $bps = 2.0; $slept.clear; $body_runs = 0
