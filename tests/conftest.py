@@ -25,3 +25,13 @@ def hub(qapp, sent, tmp_path):
             mixes_root=tmp_path, osc_port=0)
     yield h
     h.stop()
+
+
+@pytest.fixture
+def hub_with_link(qapp, sent, tmp_path):
+    from tests.fakes import FakeLink
+    link = FakeLink(bpm=126, beat=0.0, peers=1, micros=0)
+    h = Hub(MixerState(), send=lambda addr, args: sent.append((addr, args)),
+            mixes_root=tmp_path, link=link, osc_port=0)
+    yield h, link
+    h.stop()
