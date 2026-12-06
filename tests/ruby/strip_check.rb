@@ -160,7 +160,8 @@ require "json"
 class FakeNode; def id = object_id; end   # the Struct version has no id
 $now = 0.0
 def __mix_now = $now                        # the library's clock, replaced for the checks
-def osc(path, *args) = $sent << [path, *args]
+$osc_default = []                            # `osc` without use_osc goes to Sonic Pi itself, never the hub
+def osc(path, *args) = $osc_default << [path, *args]
 $ticks = Hash.new(0)
 def tick(*args) = ($ticks[args.first || :default] += 1)
 $set_store = {}

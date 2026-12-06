@@ -139,12 +139,14 @@ end
 
 # Send `args` on `addr` for `key` only when the payload changed and the key was
 # quiet for MIX_REPORT_SECONDS (a 16th-note loop would otherwise flood OSC).
+# Always `osc_send` to the hub: `osc` follows the thread's `use_osc`, which only
+# strips set, so a plain live_loop's reports would go to Sonic Pi's own port.
 def __mix_report(key, addr, *args)
   last, t = $__mix_last_sent[key]
   return if last == args
   return if t && __mix_now - t < MIX_REPORT_SECONDS
   $__mix_last_sent[key] = [args, __mix_now]
-  osc addr, *args
+  osc_send *$__mix_hub, addr, *args
 end
 
 def __mix_strip_name = (Thread.current[:__mix_strip] || "").to_s
@@ -155,7 +157,7 @@ module MixHits
     define_method(m) do |*args, **opts, &blk|
       strip = __mix_strip_name
       begin
-        osc "/hub/hit", strip, (opts[:amp] || 1).to_f unless strip.empty?
+        osc_send *$__mix_hub, "/hub/hit", strip, (opts[:amp] || 1).to_f unless strip.empty?
         name = m == :play ? args.first.to_s : args.first.to_s
         __mix_report([strip, m.to_s, name], "/hub/call", strip, m.to_s, name, __mix_enc_opts(opts))
       rescue StandardError
@@ -218,7 +220,7 @@ module MixHits
     r = super(*args, **opts)
     begin
       key = args.first.is_a?(Symbol) ? args.first : :default
-      osc "/hub/tick", __mix_strip_name, key.to_s, r if r.is_a?(Integer)
+      osc_send *$__mix_hub, "/hub/tick", __mix_strip_name, key.to_s, r if r.is_a?(Integer)
     rescue StandardError
       nil
     end
