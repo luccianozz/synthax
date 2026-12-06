@@ -162,3 +162,14 @@ def test_window_inspector_toggle_and_wiring(qapp):
     w.inspector.edits["kill_x"].setText("0")
     w.inspector.edits["kill_x"].editingFinished.emit()
     assert sent[-1] == ("/mix/set", ["kill_x", "0"])
+
+
+def test_window_fits_a_laptop_screen_with_everything_open(qapp):
+    hub, w, _ = make(qapp)
+    for i, n in enumerate(["kick", "sub", "hat", "drone", "stab", "ping"]):
+        hub.handle_osc("/hub/register", [n, i])
+    w.top.inspector_button.setChecked(True)
+    hub.handle_osc("/hub/set", ["kill_x", "1"])
+    hub.tick()
+    m = w.minimumSizeHint()
+    assert m.width() <= 1050 and m.height() <= 560          # the 14" MacBook is 1512 logical px wide

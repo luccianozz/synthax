@@ -58,7 +58,8 @@ class SongsPanel(QWidget):
             row.addWidget(b)
         lay.addLayout(row)
         lay.addWidget(self.status)
-        self.setMaximumWidth(260)
+        self.setMinimumWidth(150)
+        self.setMaximumWidth(230)
 
     def set_current(self, song):
         for i in range(self.song_list.count()):

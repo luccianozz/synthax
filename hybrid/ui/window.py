@@ -1,6 +1,6 @@
 """Main mixer window: top bar, deck 1 panel, one strip per loop, master strip."""
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from hybrid.midi_map import Action
@@ -19,6 +19,13 @@ QPushButton { border: 1px solid #555; border-radius: 8px; padding: 2px 8px; }
 QPushButton:checked { background: #2e7d32; }
 QComboBox { border: 1px dashed #666; }
 """
+
+
+class StripScroll(QScrollArea):
+    """Scrolls the strips sideways instead of forcing the window to show them all."""
+
+    def minimumSizeHint(self):
+        return QSize(320, 260)
 
 
 class TopBar(QWidget):
@@ -44,15 +51,21 @@ class TopBar(QWidget):
         self.tempo_set.setToolTip("Ramp the Link session tempo to this BPM over 2 s (Rekordbox and Sonic Pi follow)")
         self.loopback = QLabel("")
         self.loopback.setStyleSheet("color: #888")
-        lay = QHBoxLayout(self)
-        for w in (self.bpm, self.centre_button, self.tempo_entry, self.tempo_set, self.position, QLabel("·"), self.phrase, self.phrase_button):
-            lay.addWidget(w)
-        lay.addStretch()
-        lay.addWidget(self.inspector_button)
-        lay.addWidget(self.loopback)
-        lay.addWidget(self.error)
-        lay.addWidget(self.controller)
-        lay.addWidget(self.deck2)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        row1, row2 = QHBoxLayout(), QHBoxLayout()
+        for w in (self.bpm, self.centre_button, self.tempo_entry, self.tempo_set):
+            row1.addWidget(w)
+        row1.addStretch()
+        row1.addWidget(self.deck2)
+        for w in (self.position, QLabel("·"), self.phrase, self.phrase_button, self.inspector_button):
+            row2.addWidget(w)
+        row2.addStretch()
+        row2.addWidget(self.loopback)
+        row2.addWidget(self.error)
+        row2.addWidget(self.controller)
+        lay.addLayout(row1)
+        lay.addLayout(row2)
 
 
 class Deck1Panel(QWidget):
@@ -116,7 +129,7 @@ class MainWindow(QMainWindow):
         self.strip_row.addStretch()
         strips_box = QWidget()
         strips_box.setLayout(self.strip_row)
-        scroll = QScrollArea()
+        scroll = StripScroll()
         scroll.setWidgetResizable(True)
         scroll.setWidget(strips_box)
 
@@ -133,7 +146,11 @@ class MainWindow(QMainWindow):
         lay.addLayout(body)
         lay.addWidget(self.waveform)
         self.setCentralWidget(root)
-        self.resize(1100, 520)
+        screen = QApplication.primaryScreen().availableGeometry() if QApplication.primaryScreen() else None
+        if screen:
+            self.resize(min(1300, screen.width() - 40), min(760, screen.height() - 80))
+        else:
+            self.resize(1100, 560)
 
         hub.state_changed.connect(self.refresh)
         hub.strip_hit.connect(self._hit)

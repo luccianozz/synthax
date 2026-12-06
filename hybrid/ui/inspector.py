@@ -25,7 +25,7 @@ class InspectorPanel(QScrollArea):
     def __init__(self):
         super().__init__()
         self.setWidgetResizable(True)
-        self.setMinimumWidth(260)
+        self.setMinimumWidth(200)
         self.setMaximumWidth(380)
         self._body = QWidget()
         self._lay = QVBoxLayout(self._body)
