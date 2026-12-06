@@ -56,6 +56,8 @@ All three pass: hybrid mode is built in M5. Any failure: studio mode stays the w
 | Headphone sharing | Pass | Sonic Pi on outs 3-4 and Rekordbox cue both in headphones, no clicks. |
 | Strip mechanics | Pass, with fixes | Live EQ control works. Sonic Pi handles about one OSC message per loop pass, so the hub sends at most 20 updates/s per control. Send to `127.0.0.1`, not `localhost` (it resolves to IPv6). |
 | Link and hit timing | Pass | Hits arrive 0.13 beat early, steady: `HIT_OFFSET_BEATS` in `hybrid/hub.py`. |
+| M6 MIDI capture (2026-12-06) | Pass | Tempo slider ch 2 CC 0/32 (bottom = 127 = faster). SHIFT ch 2 n63. Crossfader ch 7 CC 31/63 (left = 0). BEAT FX on ch 5: CH SELECT n16 = 1, n17 = 2, n20 = MASTER; FX ON n99; level CC 2/34; BEAT ◀ n74, ▶ n75. LOOP IN/OUT/4BEAT ch 2 n77/n16/n17. Log: `spike/midi_m6.csv` |
+| M6 LEDs | Pass with caveat | Deck 2 CUE: ch 2 n84 vel 127. Deck 2 pads: ch 10 notes 0-7 vel 127 (also answer on ch 16). Rekordbox overrides LEDs it manages within a fraction of a second; the hub re-asserts them. |
 
 ## Hybrid mode: how to run
 

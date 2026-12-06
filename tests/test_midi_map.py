@@ -95,3 +95,13 @@ def test_fx_ignored_while_ch_select_not_on_2():
     d = MidiDecoder()
     d.fx_ch2 = False
     assert d.feed(note_on(ch=FX_ON_CH, n=FX_ON_NOTE, v=127)) is None
+
+
+def test_ch_select_switch_gates_fx():
+    from hybrid.midi_map import FX_CH_SELECT_NOTES
+    d = MidiDecoder()
+    d.feed(note_on(ch=FX_ON_CH, n=16, v=127))                # switch to 1
+    assert not d.fx_ch2 and d.feed(note_on(ch=FX_ON_CH, n=FX_ON_NOTE, v=127)) is None
+    d.feed(note_on(ch=FX_ON_CH, n=17, v=127))                # back to 2
+    assert d.fx_ch2 and d.feed(note_on(ch=FX_ON_CH, n=FX_ON_NOTE, v=127)).kind == "fx_on"
+    assert FX_CH_SELECT_NOTES == {16: False, 17: True, 20: False}

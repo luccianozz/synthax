@@ -9,7 +9,7 @@ PAD_CH = 10                 # deck 2 pads
 PAD_NOTES = range(0, 8)     # Hot Cue mode
 CUE_CH = 2                  # deck 2 headphone CUE (verified in the v1 spike)
 CUE_NOTE = 84
-# M6 controls: provisional until the Task 0 capture (DDJ-400 conventions)
+# M6 controls (captured 2026-12-06, spike/midi_m6.csv)
 TEMPO_CC = 0                # deck 2 tempo slider, 14-bit (LSB on 32)
 TEMPO_INVERT = False        # True if MIDI 0 is the fast end (Pioneer: top = 0 = slow, bottom = 127 = fast)
 SHIFT_CH = 2
@@ -17,13 +17,12 @@ SHIFT_NOTE = 63
 XF_CH = 7
 XF_CC = 31
 FX_ON_CH = 5
-FX_ON_NOTE = 71
+FX_ON_NOTE = 99
 FX_LEVEL_CH = 5
 FX_LEVEL_CC = 2
 FX_BEAT_DOWN_NOTE = 74
 FX_BEAT_UP_NOTE = 75
-FX_CH_SELECT_CC = None      # set if the CH SELECT switch sends MIDI
-FX_CH2_VALUE = None
+FX_CH_SELECT_NOTES = {16: False, 17: True, 20: False}   # BEAT FX CH SELECT: 1 / 2 / MASTER (note -> is it 2?)
 
 FADER_CC = 19
 EQ_CC = {7: "high", 11: "mid", 15: "low"}
@@ -50,9 +49,6 @@ class MidiDecoder:
             return Action("crossfader", None, msg.value / 127)
         if (ch, msg.control) == (FX_LEVEL_CH, FX_LEVEL_CC):
             return Action("fx_level", None, msg.value / 127) if self.fx_ch2 else None
-        if FX_CH_SELECT_CC is not None and (ch, msg.control) == (FX_ON_CH, FX_CH_SELECT_CC):
-            self.fx_ch2 = msg.value == FX_CH2_VALUE
-            return None
         if ch not in (DECK1_CH, DECK2_CH):
             return None
         if msg.control in (FADER_CC, TEMPO_CC, *EQ_CC):
@@ -77,6 +73,9 @@ class MidiDecoder:
             self.shift = velocity > 0
             return None
         if velocity == 0:
+            return None
+        if ch == FX_ON_CH and note in FX_CH_SELECT_NOTES:
+            self.fx_ch2 = FX_CH_SELECT_NOTES[note]
             return None
         if ch == PAD_CH and note in PAD_NOTES:
             return Action("pad_shift" if self.shift else "pad", note, 1.0)
