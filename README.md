@@ -87,7 +87,7 @@ end
 Things to know:
 
 - **CUE light vs sound**: the light belongs to Rekordbox, the mixer keeps its own CUE state. Pressing CUE while the mixer isn't running puts them out of step: click CUE in the mixer window once to realign.
-- **Don't `define :mix`, `:song` or `:strip`** in your own buffers: a Sonic Pi `define` replaces the library function for every buffer until Sonic Pi restarts.
+- **Don't `define :song` or `:strip`** in your own buffers: a Sonic Pi `define` replaces the library function for every buffer until Sonic Pi restarts. (The library avoids `mix` for this reason: your techno toolkit defines it.)
 - Strips remember on/off and settings across Run. A strip muted with a pad stays silent after Run until you press its pad again.
 - Meters and the clip warning are estimates from what Sonic Pi plays; Rekordbox's level isn't included.
 - After editing `sonicpi/strip.rb`, restart Sonic Pi (or `run_file` it once from an empty buffer, then Run your song).
