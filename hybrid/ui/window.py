@@ -64,6 +64,8 @@ class TopBar(QWidget):
             row2.addWidget(w)
         row2.addStretch()
         row2.addWidget(self.loopback)
+        self.mix_clip = QLabel("")                   # M12: deck 1 + Sonic Pi summed clips the DDJ-400's input
+        row2.addWidget(self.mix_clip)
         row2.addWidget(self.error)
         row2.addWidget(self.controller)
         lay.addLayout(row1)
@@ -248,20 +250,26 @@ class MainWindow(QMainWindow):
         self.master.set_level(levels.get("master", 0))
         self.deck1.set_level(levels.get("deck1", 0))
         self.deck1.set_clip(levels.get("deck1_clip", False))
+        self.top.mix_clip.setText("<b style='color:#e53935'>MIX CLIP</b>" if levels.get("mix_clip") else "")
+        self._sonic_playing = levels.get("sonic_playing", False)
 
     def _audio(self, frame):
         if frame is None:
             note = "no loopback (meters estimated)"
-        elif frame.silent:
-            note = "loopback silent: check PC MASTER OUT and the Mac's output device"
         else:
-            note = ""
+            parts = []
+            if frame.silent:
+                parts.append("deck 1 silent: check PC MASTER OUT and the Mac's output device")
+            if frame.sonic and frame.sonic.silent and getattr(self, "_sonic_playing", False):   # idle Sonic Pi is no fault
+                parts.append("Sonic Pi silent: check Sonic Pi Out and $__mix_loop_out")
+            note = " · ".join(parts)
         self.top.loopback.setText(note)
         if frame:
             snap = getattr(self, "_snap", None)
             bpm = snap.bpm if snap else 120.0
             self.waveform.set_envelope(frame.envelope, beats_per_point=bpm / 60 / 30, bands=frame.bands)
-            self.master.eq.set_spectrum(frame.spectrum)
+            live = frame.sonic and not frame.sonic.silent
+            self.master.eq.set_spectrum(frame.sonic.spectrum if live else frame.spectrum)   # the master EQ is Sonic Pi's
         else:
             self.waveform.set_envelope([], beats_per_point=0.07)
             self.master.eq.set_spectrum(None)

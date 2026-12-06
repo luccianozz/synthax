@@ -187,3 +187,34 @@ def test_window_shows_song_bar_and_timeline(qapp):
     assert w.top.song_bar.text() == "bar 1"
     hub.clock.emit(LinkSnapshot(126, 4 * 4 + 1.5, 1))    # bar 4 -> song bar 5
     assert w.top.song_bar.text() == "bar 5"
+
+
+def test_window_sonic_spectrum_and_mix_light(qapp):
+    from hybrid.audio_monitor import AudioFrame, SideFrame
+    hub, w, _ = make(qapp)
+    frame = AudioFrame(rms=(0.2, 0.3), peak=0.4, clip=False, spectrum=[0.1] * 32, envelope=[0.0, 0.5], bands=[(0, 0, 0), (0.5, 0.3, 0.2)], rate=48000, dropped=0, silent=False,
+                       sonic=SideFrame(rms=(0.5, 0.5), peak=0.5, clip=False, spectrum=[0.9] * 32, silent=False), mix_clip=True)
+    hub.audio_frame.emit(frame)
+    assert w.master.eq.spectrum[0] == 0.9                        # Sonic Pi's spectrum behind the master EQ
+    assert w.waveform.envelope[-1] == 0.5                        # the waveform stays deck 1
+    w._levels({"master": 0.5, "mix_clip": True, "sonic_playing": True, "master_real": True})
+    assert "MIX CLIP" in w.top.mix_clip.text()
+    w._levels({"master": 0.5, "mix_clip": False, "sonic_playing": True, "master_real": True})
+    assert w.top.mix_clip.text() == ""
+
+
+def test_window_sonic_notes(qapp):                               # Review Focus 3
+    from hybrid.audio_monitor import AudioFrame, SideFrame
+    hub, w, _ = make(qapp)
+    silent_sonic = SideFrame(rms=(0.0, 0.0), peak=0.0, clip=False, spectrum=[0.0] * 32, silent=True)
+    frame = AudioFrame(rms=(0.2, 0.3), peak=0.4, clip=False, spectrum=[0.1] * 32, envelope=[0.5], bands=[(0.5, 0.3, 0.2)], rate=48000, dropped=0, silent=False, sonic=silent_sonic)
+    w._levels({"master": 0.0, "sonic_playing": False})
+    hub.audio_frame.emit(frame)
+    assert w.top.loopback.text() == ""                           # idle Sonic Pi is not a fault
+    assert w.master.eq.spectrum[0] == 0.1                        # silent pair: deck 1's spectrum as before
+    w._levels({"master": 0.0, "sonic_playing": True})
+    hub.audio_frame.emit(frame)
+    assert w.top.loopback.text() == "Sonic Pi silent: check Sonic Pi Out and $__mix_loop_out"
+    both = AudioFrame(rms=(0.0, 0.0), peak=0.0, clip=False, spectrum=[0.0] * 32, envelope=[0.0], bands=[(0, 0, 0)], rate=48000, dropped=0, silent=True, sonic=silent_sonic)
+    hub.audio_frame.emit(both)
+    assert w.top.loopback.text() == "deck 1 silent: check PC MASTER OUT and the Mac's output device · Sonic Pi silent: check Sonic Pi Out and $__mix_loop_out"
