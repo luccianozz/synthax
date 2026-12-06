@@ -235,3 +235,11 @@ synth(:sine, note: 40, amp: 1.0)
 raise "after hello: reported again" unless $sent.any? { |m| m[0] == "/hub/call" && m[1] == "kick" }
 Thread.current[:__mix_strip] = nil
 puts "m10 hooks ok"
+
+# A plain live_loop (toolkit buffer, no song/strip) must (re)start the control loops:
+# after Stop nothing else would, and /mix/set would have no listener.
+$listened = 0
+def __mix_listen = $listened += 1
+live_loop(:plain) {}
+raise "plain live_loop starts the listeners" unless $listened == 1
+puts "m10 listeners ok"

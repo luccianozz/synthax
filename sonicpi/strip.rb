@@ -216,6 +216,13 @@ module MixHits
     r
   end
 
+  # Any Run with a live_loop (toolkit buffers have no song/strip) restarts the
+  # control loops, which a Stop killed: otherwise /mix/set has no listener.
+  def live_loop(name, *args, **opts, &blk)
+    __mix_listen unless name.to_s.start_with?("__mix")
+    super(name, *args, **opts, &blk)
+  end
+
   def tick(*args, **opts)
     r = super(*args, **opts)
     begin
