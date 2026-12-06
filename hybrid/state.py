@@ -2,6 +2,8 @@
 from dataclasses import dataclass, field
 from math import log10
 
+FX_TYPES = ("echo", "lpf", "hpf", "reverb")      # master beat FX, all four always in the chain
+FX_BEATS = (0.25, 0.5, 1.0, 2.0, 4.0)
 KNOWN_FX = ("compressor", "lpf", "hpf", "reverb", "echo")   # what "+ add fx" offers
 STRIP_EQ_DB = 15.0          # one Sonic Pi :eq node spans -15..+15 dB
 FREQ_RANGE = (20.0, 20000.0)
@@ -49,6 +51,10 @@ class MasterState:
     cue: bool = False
     cue_level: float = 0.8
     xf: float = 1.0              # crossfader gain for deck 2 (constant power), 1 = full
+    fx_type: str = "echo"       # master beat FX (deck 2 FX section)
+    fx_on: bool = False
+    fx_mix: float = 0.5
+    fx_beats: float = 1.0
 
 
 class SoftTakeover:

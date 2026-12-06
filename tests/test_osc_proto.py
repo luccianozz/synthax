@@ -17,7 +17,7 @@ def test_strip_msg_off():
 
 
 def test_master_msg_layout():
-    assert master_msg(MasterState(volume=0.7, cue=True)) == ("/mix/master", [0.7, 0, 0, 0, 1, 0.8])
+    assert master_msg(MasterState(volume=0.7, cue=True)) == ("/mix/master", [0.7, 0, 0, 0, 1, 0.8, 1.0])
 
 
 def test_fx_msg_is_json():
@@ -55,3 +55,12 @@ def test_coalescing_sender_keys_strips_by_name():
     s.send("/mix/strip", ["kick", 1])
     s.send("/mix/strip", ["sub", 1])
     assert len(out) == 2
+
+
+def test_master_msg_has_crossfader():
+    assert master_msg(MasterState(xf=0.5))[1] == [0.0, 0, 0, 0, 0, 0.8, 0.5]
+
+
+def test_fx_master_msg():
+    from hybrid.osc_proto import fx_master_msg
+    assert fx_master_msg(MasterState(fx_on=True, fx_mix=0.3, fx_beats=0.5)) == ("/mix/fx_master", ["echo", 1, 0.3, 0.5])

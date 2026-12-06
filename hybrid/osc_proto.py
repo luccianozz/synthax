@@ -3,7 +3,9 @@
 Hub -> Sonic Pi (port 4560):
   /mix/strip  [name, on, volume, lo_f, lo_db, mid_f, mid_db, hi_f, hi_db]
   /mix/fx     [name, chain_json]
-  /mix/master [volume, low_db, mid_db, high_db, cue, cue_level]
+  /mix/master [volume, low_db, mid_db, high_db, cue, cue_level, xf]
+  /mix/fx_master [type, on, mix, beats]
+  /mix/hello  []   (Sonic Pi answers with /hub/song, /hub/register..., /hub/master_is)
 Sonic Pi -> hub (port 4561):
   /hub/song [song], /hub/register [name, order], /hub/hit [name, amp]
 """
@@ -25,7 +27,11 @@ def fx_msg(s):
 
 
 def master_msg(m):
-    return "/mix/master", [m.volume, m.low_db, m.mid_db, m.high_db, int(m.cue), m.cue_level]
+    return "/mix/master", [m.volume, m.low_db, m.mid_db, m.high_db, int(m.cue), m.cue_level, m.xf]
+
+
+def fx_master_msg(m):
+    return "/mix/fx_master", [m.fx_type, int(m.fx_on), m.fx_mix, m.fx_beats]
 
 
 class CoalescingSender:

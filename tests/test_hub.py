@@ -1,3 +1,5 @@
+import math
+
 from hybrid.midi_map import Action
 from hybrid.mixfile import load_mix, mix_path
 from hybrid.osc_proto import KEEP
@@ -5,7 +7,7 @@ from hybrid.osc_proto import KEEP
 
 def test_deck2_fader_sends_master(hub, sent):
     hub.handle_action(Action("master_volume", None, 0.7))
-    assert sent[-1] == ("/mix/master", [0.7, KEEP, KEEP, KEEP, KEEP, KEEP])
+    assert sent[-1] == ("/mix/master", [0.7, KEEP, KEEP, KEEP, KEEP, KEEP, KEEP])
 
 
 def test_master_eq_uses_knob_curve(hub, sent):
@@ -17,7 +19,7 @@ def test_master_eq_uses_knob_curve(hub, sent):
 def test_cue_before_fader_keeps_sonic_pi_volume(hub, sent):
     hub.handle_action(Action("cue", None, 1.0))
     K = KEEP
-    assert sent[-1] == ("/mix/master", [K, K, K, K, 1, K])      # only CUE is known
+    assert sent[-1] == ("/mix/master", [K, K, K, K, 1, K, K])   # only CUE is known
 
 
 def test_pad_toggles_strip_by_order(hub, sent):
@@ -41,7 +43,7 @@ def test_master_resent_on_register_once_known(hub, sent):
     hub.handle_action(Action("master_volume", None, 0.6))
     sent.clear()
     hub.handle_osc("/hub/register", ["kick", 0])
-    assert ("/mix/master", [0.6, KEEP, KEEP, KEEP, KEEP, KEEP]) in sent
+    assert ("/mix/master", [0.6, KEEP, KEEP, KEEP, KEEP, KEEP, KEEP]) in sent
 
 
 def test_screen_edit_blocks_hardware_until_pickup(hub):
@@ -103,7 +105,7 @@ def test_controller_unplugged_mid_set(monkeypatch, hub):
 def test_screen_master_edit_without_takeover_sends_master(hub, sent):
     hub.screen_edit(lambda s: setattr(s.master, "cue_level", 0.5), master_fields=["cue_level"])
     K = KEEP
-    assert sent[-1] == ("/mix/master", [K, K, K, K, K, 0.5])
+    assert sent[-1] == ("/mix/master", [K, K, K, K, K, 0.5, K])
 
 
 def test_hit_timing_offset_applied(qapp, sent, tmp_path):
@@ -210,3 +212,66 @@ def test_master_is_updates_display_but_not_known(hub, sent):
     hub.handle_osc("/hub/master_is", [0.7, -60, 0, 0, 1, 0.8, 1.0])
     assert hub.state.master.volume == 0.7 and hub.state.master.cue is True
     assert hub.known == set()
+
+
+# ---- M6 Task 4: tempo slider + crossfader ----
+
+def test_tempo_slider_maps_pm_8_percent(hub_with_link):
+    hub, link = hub_with_link
+    link.bpm = 126
+    hub.start()
+    hub.handle_action(Action("tempo", None, 0.5))
+    assert link.set_calls[-1] == 126
+    hub.handle_action(Action("tempo", None, 1.0))
+    assert abs(link.set_calls[-1] - 126 * 1.08) < 1e-6
+    hub.handle_action(Action("tempo", None, 0.0))
+    assert abs(link.set_calls[-1] - 126 * 0.92) < 1e-6
+
+
+def test_tempo_slider_soft_takeover_at_start(hub_with_link):   # Review Focus 3
+    hub, link = hub_with_link
+    link.bpm = 126
+    hub.start()
+    hub.handle_action(Action("tempo", None, 0.9))              # slider was left high
+    assert link.set_calls == []                                # no jump
+    hub.handle_action(Action("tempo", None, 0.51))
+    assert link.set_calls
+
+
+def test_centre_tempo_button(hub_with_link):
+    hub, link = hub_with_link
+    link.bpm = 130
+    hub.centre_tempo()
+    assert hub.tempo_centre == 130
+
+
+def test_crossfader_constant_power(hub, sent):
+    hub.handle_action(Action("crossfader", None, 0.5))
+    assert abs(sent[-1][1][6] - math.sin(math.pi / 4)) < 1e-6 and sent[-1][1][0] == KEEP
+    hub.handle_action(Action("crossfader", None, 0.0))
+    assert sent[-1][1][6] == 0
+
+
+# ---- M6 Task 6: master FX ----
+
+def test_fx_beat_steps_and_clamps(hub, sent):
+    for _ in range(6):
+        hub.handle_action(Action("fx_beat", +1, 1.0))
+    assert hub.state.master.fx_beats == 4 and sent[-1][0] == "/mix/fx_master"
+    for _ in range(9):
+        hub.handle_action(Action("fx_beat", -1, 1.0))
+    assert hub.state.master.fx_beats == 0.25
+
+
+def test_fx_on_toggle_and_level(hub, sent):
+    hub.handle_action(Action("fx_on", None, 1.0))
+    assert sent[-1][1][1] == 1
+    hub.handle_action(Action("fx_level", None, 0.25))
+    assert sent[-1][1][2] == 0.25
+
+
+def test_fx_defaults_sent_on_register_and_screen_fx_edit(hub, sent):
+    hub.handle_osc("/hub/register", ["kick", 0])
+    assert ("/mix/fx_master", ["echo", 0, 0.5, 1.0]) in sent
+    hub.screen_edit(lambda s: setattr(s.master, "fx_type", "lpf"), fx=True)
+    assert sent[-1] == ("/mix/fx_master", ["lpf", 0, 0.5, 1.0])

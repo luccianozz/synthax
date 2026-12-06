@@ -9,16 +9,18 @@ from pythonosc import dispatcher, osc_server
 
 from hybrid.midi_map import Action, MidiDecoder
 from hybrid.mixfile import DebouncedSaver, load_mix, mix_path, save_mix
-from hybrid.osc_proto import HUB_PORT, KEEP, fx_msg, master_msg, strip_msg
+from hybrid.osc_proto import HUB_PORT, KEEP, fx_master_msg, fx_msg, master_msg, strip_msg
 from hybrid.sonic_pi_log import SonicPiLog
 from hybrid.quantize import HIT_OFFSET_BEATS, Scheduler, next_bar, next_beat
-from hybrid.state import SoftTakeover, db_to_knob, knob_to_db
+from hybrid.state import FX_BEATS, SoftTakeover, db_to_knob, knob_to_db
+from math import pi, sin
 
 CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
-MASTER_FIELDS = ("volume", "low", "mid", "high", "cue", "cue_level")   # /mix/master order
+MASTER_FIELDS = ("volume", "low", "mid", "high", "cue", "cue_level", "xf")   # /mix/master order
+TEMPO_RANGE = 0.08          # deck 2 tempo slider: ±8 % around the centre, like a CDJ
 
 
 class Hub(QObject):
@@ -48,7 +50,9 @@ class Hub(QObject):
         self.song = None
         self.saver = DebouncedSaver(self._save)
         self.decoder = MidiDecoder()
-        self.takeover = {k: SoftTakeover() for k in ("master_volume", *(f"master_eq_{b}" for b in BANDS))}
+        self.takeover = {k: SoftTakeover() for k in ("master_volume", "tempo", *(f"master_eq_{b}" for b in BANDS))}
+        self.takeover["tempo"].screen_set(0.5)   # slider must pass its centre before it takes over
+        self.tempo_centre = 120.0
         # Master fields the hub has a real value for (hardware or screen). Others go
         # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
         self.known = set()
@@ -83,6 +87,23 @@ class Hub(QObject):
         elif a.kind == "cue":
             m.cue = not m.cue
             self._master_changed("cue")
+        elif a.kind == "tempo":
+            v = self.takeover["tempo"].feed(a.value)
+            if v is not None and self.link:
+                self.link.set_tempo(self.tempo_centre * (1 + (v - 0.5) * 2 * TEMPO_RANGE))
+        elif a.kind == "crossfader":
+            m.xf = sin(a.value * pi / 2)
+            self._master_changed("xf")
+        elif a.kind == "fx_on":
+            m.fx_on = not m.fx_on
+            self._fx_changed()
+        elif a.kind == "fx_level":
+            m.fx_mix = a.value
+            self._fx_changed()
+        elif a.kind == "fx_beat":
+            i = FX_BEATS.index(m.fx_beats) if m.fx_beats in FX_BEATS else 2
+            m.fx_beats = FX_BEATS[max(0, min(len(FX_BEATS) - 1, i + a.target))]
+            self._fx_changed()
         elif a.kind in ("pad", "pad_shift"):
             s = self.state.strip_at(a.target)
             if s:
@@ -114,6 +135,7 @@ class Hub(QObject):
             s = self.state.strips[name]
             self.send(*strip_msg(s))
             self.send(*fx_msg(s))
+            self.send(*fx_master_msg(self.state.master))
             if self.known:
                 self.send(*self._master_msg())
             self._changed(save=False)
@@ -129,7 +151,7 @@ class Hub(QObject):
                 beat = self.link.read().beat + HIT_OFFSET_BEATS
                 self.strip_hit.emit(name, beat % 4 + 1)
 
-    def screen_edit(self, fn, soft_keys=(), master_fields=()):
+    def screen_edit(self, fn, soft_keys=(), master_fields=(), fx=False):
         """Apply an edit made in the window and send only what it changed.
 
         soft_keys: master controls that then wait for hardware pickup.
@@ -156,6 +178,8 @@ class Hub(QObject):
         if fields:
             self.known |= fields
             self.send(*self._master_msg())
+        if fx:
+            self.send(*fx_master_msg(m))
         self._changed()
 
     # ---- periodic --------------------------------------------------------
@@ -197,6 +221,7 @@ class Hub(QObject):
     # ---- lifecycle -------------------------------------------------------
 
     def start(self):
+        self.centre_tempo()
         self.check_controller()
         d = dispatcher.Dispatcher()
         d.set_default_handler(self._on_osc)
@@ -240,6 +265,15 @@ class Hub(QObject):
     def _master_msg(self):
         addr, args = master_msg(self.state.master)
         return addr, [v if f in self.known else KEEP for f, v in zip(MASTER_FIELDS, args)]
+
+    def centre_tempo(self):
+        """Make the slider's centre the current Link tempo."""
+        if self.link:
+            self.tempo_centre = self.link.read().bpm
+
+    def _fx_changed(self):
+        self.send(*fx_master_msg(self.state.master))
+        self._changed()
 
     def _master_changed(self, field):
         self.known.add(field)

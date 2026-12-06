@@ -16,7 +16,8 @@
 
 $__mix_hub = ["127.0.0.1", 4561]   # IPv4: "localhost" may resolve to ::1, where the hub is not listening
 $__mix_order = 0
-$__mix_master ||= { volume: 1.0, low: 0.0, mid: 0.0, high: 0.0, cue: false, cue_level: 0.8 }
+$__mix_master ||= { volume: 1.0, low: 0.0, mid: 0.0, high: 0.0, cue: false, cue_level: 0.8, xf: 1.0,
+                    fx_type: "echo", fx_on: false, fx_mix: 0.5, fx_beats: 1.0 }
 $__mix_strips ||= {}
 $__mix_fx ||= {}
 $__mix_nodes ||= {}
@@ -52,6 +53,38 @@ end
 # Headphone copy level. In fx_sound_out_stereo's graph the copy to `output` is
 # in * pre_amp * pre_mix, while the pass-through to the speakers is
 # in * pre_amp * amp (mix does nothing). So only pre_mix gates the headphones.
+def __mix_master_amp
+  $__mix_master[:volume].to_f * ($__mix_master[:xf] || 1.0).to_f
+end
+
+# Master beat FX: all four nodes are always in the chain; the selected one gets the
+# wet amount, the others 0, so switching type is a live control, not a rebuild.
+MIX_FX = { "echo" => [:m_echo, :echo, { decay: 4 }], "lpf" => [:m_lpf, :lpf, { cutoff: 70 }],
+           "hpf" => [:m_hpf, :hpf, { cutoff: 90 }], "reverb" => [:m_reverb, :reverb, { room: 0.8 }] }
+
+def __mix_master_fx_opts
+  m = $__mix_master
+  MIX_FX.map do |type, (key, fx, base)|
+    wet = (m[:fx_on] && m[:fx_type] == type) ? m[:fx_mix].to_f : 0
+    opts = base.merge(mix: wet)
+    opts[:phase] = m[:fx_beats].to_f if fx == :echo
+    [key, fx, opts]
+  end
+end
+
+def __mix_apply_fx_master(type, on, mix, beats)
+  return unless MIX_FX.key?(type.to_s)
+  $__mix_master.merge!(fx_type: type.to_s, fx_on: on == 1, fx_mix: mix.to_f, fx_beats: beats.to_f)
+  $__mix_nodes.each_value do |n|
+    __mix_master_fx_opts.each do |key, fx, opts|
+      next unless n[key]
+      live = { mix: opts[:mix] }
+      live[:phase] = opts[:phase] if fx == :echo
+      control n[key], **live
+    end
+  end
+end
+
 def __mix_cue_amp
   $__mix_master[:cue] ? $__mix_master[:cue_level] : 0
 end
@@ -99,9 +132,10 @@ def strip(name, &body)
     Thread.current[:__mix_strip] = name
     st = $__mix_strips[name] || __mix_strip_defaults
     m = $__mix_master
-    specs = [[:m_level, :level, { amp: m[:volume] }],
+    specs = [[:m_level, :level, { amp: __mix_master_amp }],
              [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
     MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
+    __mix_master_fx_opts.each { |key, fx, opts| specs << [key, fx, opts] }
     specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
     specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
     specs.concat(__mix_fx_specs($__mix_fx[name] || []))
@@ -153,13 +187,14 @@ MIX_KEEP = -1000   # the hub doesn't know this field yet (e.g. just restarted): 
 
 def __mix_apply_master(*values)
   m = $__mix_master
-  %i[volume low mid high cue cue_level].zip(values).each do |k, v|
+  %i[volume low mid high cue cue_level xf].zip(values).each do |k, v|
+    next if v.nil?
     next if v <= MIX_KEEP
     m[k] = k == :cue ? v == 1 : v
   end
   eq = __mix_master_eq_opts
   $__mix_nodes.each_value do |n|
-    control n[:m_level], amp: m[:volume] if n[:m_level]
+    control n[:m_level], amp: __mix_master_amp if n[:m_level]
     control n[:cue], pre_mix: __mix_cue_amp if n[:cue]
     MIX_MASTER_EQ_NODES.times { |i| control n[:"m_eq#{i}"], **eq if n[:"m_eq#{i}"] }
   end
@@ -201,6 +236,12 @@ def __mix_listen
     use_real_time
     args = sync "/osc*/mix/master"
     __mix_guard("/mix/master") { __mix_apply_master(*args) }
+  end
+
+  live_loop :__mix_in_fx_master do
+    use_real_time
+    args = sync "/osc*/mix/fx_master"
+    __mix_guard("/mix/fx_master") { __mix_apply_fx_master(*args) }
   end
 
   live_loop :__mix_in_fx do
