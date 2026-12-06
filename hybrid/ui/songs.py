@@ -54,9 +54,10 @@ class SongsPanel(QWidget):
         lay.addWidget(QLabel("<b>SONGS</b>"))
         lay.addWidget(self.song_list)
         row = QHBoxLayout()
-        for b in (self.run_button, self.stop_button, self.record_button):
-            row.addWidget(b)
+        row.addWidget(self.run_button)
+        row.addWidget(self.stop_button)
         lay.addLayout(row)
+        lay.addWidget(self.record_button)
         lay.addWidget(self.status)
         self.setMinimumWidth(150)
         self.setMaximumWidth(230)
