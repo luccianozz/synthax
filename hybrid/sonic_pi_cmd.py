@@ -72,10 +72,10 @@ class SonicPiCommand:
         return self._cmd("/run-code", [code])
 
     def run_file(self, path) -> bool:
-        try:
-            return self.run_code(Path(path).read_text())
-        except OSError:
+        path = Path(path)
+        if not path.is_file():
             return False
+        return self.run_code(f'run_file "{path}"')   # by path: a UDP datagram holds ~9 KB on macOS
 
     def stop_all(self) -> bool:
         return self._cmd("/stop-all-jobs", [])

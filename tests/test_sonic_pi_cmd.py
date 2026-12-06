@@ -52,13 +52,15 @@ def test_run_code_sends_token_and_code(live_log):
     assert c.stop_all() is True and sent[-1] == (port, "/stop-all-jobs", [99])
 
 
-def test_run_file_sends_file_text(live_log, tmp_path):
+def test_run_file_runs_by_path(live_log, tmp_path):
+    # by path, not by text: a UDP datagram holds ~9 KB on macOS, songs are often bigger
     p, port = live_log
     song = tmp_path / "s.rb"
     song.write_text("song :s\n")
     sent = []
     c = SonicPiCommand(gui_log=p, send=lambda port, addr, args: sent.append((addr, args)))
-    assert c.run_file(song) is True and sent[-1] == ("/run-code", [99, "song :s\n"])
+    assert c.run_file(song) is True and sent[-1] == ("/run-code", [99, f'run_file "{song}"'])
+    assert c.run_file(tmp_path / "missing.rb") is False
 
 
 def test_send_error_returns_false(live_log):
