@@ -23,6 +23,7 @@ from math import pi, sin
 CONTROLLER = "DDJ-400"
 RETRY_SECONDS = 2
 AUDIO_RETRY_SECONDS = 5
+HIT_RECENT_SECONDS = 3.0
 CLIP_HOLD_SECONDS = 1.0
 METER_DECAY = 0.85
 BANDS = ("low", "mid", "high")
@@ -35,7 +36,7 @@ class Hub(QObject):
     strip_hit = Signal(str, float)      # name, fractional 1-based beat in bar
     clock = Signal(object)              # LinkSnapshot
     levels = Signal(dict)               # name -> estimated level, plus "master"
-    clip = Signal(bool)
+    clip = Signal(bool, bool)          # master clip: on, estimated (no live Sonic Pi loopback pair)
     deck1 = Signal(dict)                # volume, low, mid, high (0..1)
     controller = Signal(bool)
     sonic_pi_error = Signal(str)        # last Sonic Pi runtime error; "" when cleared
@@ -76,6 +77,8 @@ class Hub(QObject):
         self._ramp_serial = 0
         self._ramping = False
         self._deck1_clip_until = 0.0
+        self._mix_clip_until = 0.0
+        self._last_hit_t = 0.0          # M12: Sonic Pi counts as playing for HIT_RECENT_SECONDS after a hit
         self.fx_known = False           # beat FX values seen from hardware/screen; before that, never sent
         # Master fields the hub has a real value for (hardware or screen). Others go
         # out as KEEP, so a hub restarted mid-set can't reset what Sonic Pi is playing.
@@ -216,6 +219,7 @@ class Hub(QObject):
             self._inspector_dirty = True
         elif addr == "/hub/hit":
             name, amp = str(args[0]), float(args[1])
+            self._last_hit_t = time.monotonic()
             s = self.state.strips.get(name)
             if not s:
                 return
@@ -272,18 +276,24 @@ class Hub(QObject):
                 self.centre_tempo()      # the hub often starts before Link has joined the session
                 self.send("/mix/hello", [])   # ask again: the start-up answer (/hub/bar_is) could not be placed
             self.clock.emit(snap)
-        master = sum(self._levels.values()) * self.state.master.volume
-        out = dict(self._levels, master=master)
-        self.last_clip = master > 1.0        # Sonic Pi's estimate: the loopback carries Rekordbox only
+        estimate = sum(self._levels.values()) * self.state.master.volume
         frame = self._read_audio()
+        sonic = frame.sonic if frame else None
+        real = bool(sonic and not sonic.silent)     # Sonic Pi's own pair in the loopback (M12)
+        out = dict(self._levels, master=max(sonic.rms) if real else estimate, master_real=real,
+                   sonic_playing=self.sonic_playing())
+        self.last_clip = sonic.clip if real else estimate > 1.0
         if frame and not frame.silent:
             out["deck1"] = max(frame.rms)
             if frame.clip:
                 self._deck1_clip_until = time.monotonic() + CLIP_HOLD_SECONDS
+        if frame and frame.mix_clip:
+            self._mix_clip_until = time.monotonic() + CLIP_HOLD_SECONDS
         out["deck1_clip"] = time.monotonic() < self._deck1_clip_until
+        out["mix_clip"] = time.monotonic() < self._mix_clip_until
         self.audio_frame.emit(frame)
         self.levels.emit(out)
-        self.clip.emit(self.last_clip)
+        self.clip.emit(self.last_clip, not real)
         self._levels = {k: v * METER_DECAY for k, v in self._levels.items()}
         if time.monotonic() - self._last_check >= RETRY_SECONDS:
             self.check_controller()
@@ -299,6 +309,10 @@ class Hub(QObject):
     @property
     def loopback(self) -> bool:
         return bool(self.audio and self.audio.alive)
+
+    def sonic_playing(self) -> bool:
+        """A strip hit arrived recently: silence on Sonic Pi's pair now means a routing fault."""
+        return time.monotonic() - self._last_hit_t < HIT_RECENT_SECONDS
 
     def _read_audio(self):
         """The loopback's latest frame, or None; a dead monitor is reopened every 5 s."""

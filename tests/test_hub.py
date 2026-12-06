@@ -1,3 +1,4 @@
+import time
 import math
 
 from hybrid.midi_map import Action
@@ -447,9 +448,11 @@ def test_scene_cancels_pad_pending_on_the_same_beat(hub_with_link):   # review #
 
 # ---- M9 Task 2: loopback audio ----
 
-def _frame(rms=(0.3, 0.4), peak=0.5, clip=False):
-    from hybrid.audio_monitor import AudioFrame
-    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], bands=[(0.3, 0.4, 0.3)], rate=48000, dropped=0, silent=False)
+def _frame(rms=(0.3, 0.4), peak=0.5, clip=False, sonic=None, mix_clip=False):
+    from hybrid.audio_monitor import AudioFrame, SideFrame
+    side = SideFrame(spectrum=[0.0] * 32, **sonic) if sonic else None
+    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], bands=[(0.3, 0.4, 0.3)], rate=48000, dropped=0, silent=False,
+                      sonic=side, mix_clip=mix_clip)
 
 
 def test_real_levels_when_audio_alive(hub):
@@ -700,3 +703,65 @@ def test_hello_again_once_link_joins(hub_with_link, sent):     # E2E: restarted 
     assert ("/mix/hello", []) in sent                         # Sonic Pi answers /hub/bar_is again
     hub.handle_osc("/hub/bar_is", [5])
     assert hub.phrase.start_bar == 8
+
+
+# ---- M12: Sonic Pi's loopback pair ----
+
+def _hub_with_frame(hub, frame):
+    class Fake:
+        alive = True
+        def open(self): return True
+        def read(self): return frame
+        def close(self): pass
+    hub.audio = Fake()
+
+
+def test_master_real_while_sonic_plays(hub):
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.handle_osc("/hub/hit", ["kick", 0.2])
+    _hub_with_frame(hub, _frame(sonic=dict(rms=(0.7, 0.6), peak=0.7, clip=False, silent=False)))
+    got, clips = [], []
+    hub.levels.connect(got.append); hub.clip.connect(lambda on, est: clips.append((on, est)))
+    hub.tick()
+    assert got[-1]["master"] == 0.7 and got[-1]["master_real"] is True and clips[-1] == (False, False)
+
+
+def test_master_clip_real(hub):
+    hub.handle_osc("/hub/register", ["kick", 0]); hub.handle_osc("/hub/hit", ["kick", 0.1])
+    _hub_with_frame(hub, _frame(sonic=dict(rms=(0.9, 0.9), peak=0.995, clip=True, silent=False), mix_clip=True))
+    clips, got = [], []
+    hub.clip.connect(lambda on, est: clips.append((on, est))); hub.levels.connect(got.append)
+    hub.tick()
+    assert clips[-1] == (True, False) and got[-1]["mix_clip"] is True
+
+
+def test_master_falls_back_when_frame_missing(hub):                # Review Focus 2
+    hub.state.master.volume = 1.0                                     # starts at 0 by design: the estimate would be 0
+    hub.handle_osc("/hub/register", ["kick", 0]); hub.handle_osc("/hub/hit", ["kick", 0.5])
+    _hub_with_frame(hub, _frame(sonic=dict(rms=(0.7, 0.6), peak=0.7, clip=False, silent=False)))
+    hub.tick()
+    hub.audio.alive = False                                           # device vanished
+    hub._last_audio_try = time.monotonic()                            # no reopen this tick
+    got, clips = [], []
+    hub.levels.connect(got.append); hub.clip.connect(lambda on, est: clips.append((on, est)))
+    hub.tick()
+    assert 0 < got[-1]["master"] < 0.7 and got[-1]["master_real"] is False and clips[-1][1] is True
+
+
+def test_sonic_silent_only_counts_while_hits_arrive(hub):         # Review Focus 3
+    _hub_with_frame(hub, _frame(sonic=dict(rms=(0.0, 0.0), peak=0.0, clip=False, silent=True)))
+    got = []; hub.levels.connect(got.append)
+    hub.tick()
+    assert hub.sonic_playing() is False and got[-1]["sonic_playing"] is False
+    assert got[-1]["master_real"] is False and got[-1]["master"] == 0
+    hub.handle_osc("/hub/register", ["kick", 0]); hub.handle_osc("/hub/hit", ["kick", 0.5])
+    hub.tick()
+    assert hub.sonic_playing() is True and got[-1]["sonic_playing"] is True and got[-1]["master_real"] is False
+
+
+def test_frame_without_sonic_keeps_m9_behaviour(hub):
+    _hub_with_frame(hub, _frame())
+    got, clips = [], []
+    hub.levels.connect(got.append); hub.clip.connect(lambda on, est: clips.append((on, est)))
+    hub.tick()
+    assert got[-1]["deck1"] == 0.4 and got[-1]["master_real"] is False and got[-1]["mix_clip"] is False and clips[-1][1] is True
