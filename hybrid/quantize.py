@@ -51,6 +51,13 @@ class Scheduler:
 
         self.timer_factory(delay_ms, fire)
 
+    def cancel(self, key: str) -> None:
+        """Drop a pending action; its timer becomes a no-op when it fires."""
+        if key in self.pending or key in self._serial:
+            self._serial[key] = self._serial.get(key, 0) + 1
+            self.pending.pop(key, None)
+            self._changed()
+
     def _delay_ms(self, at_beat):
         if self.link is None:
             return None

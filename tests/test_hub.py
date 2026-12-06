@@ -427,3 +427,18 @@ def test_song_switch_loads_scenes_and_keeps_them_on_save(hub, tmp_path):
     hub.screen_edit(lambda s: setattr(s.strips["kick"], "volume", 0.4))
     hub.saver.flush()
     assert load_mix(mix_path("s", tmp_path)).scenes[2]["name"] == "drop"
+
+
+def test_scene_cancels_pad_pending_on_the_same_beat(hub_with_link):   # review #1
+    hub, link = hub_with_link
+    link.beat = 71.5                                        # next beat == next bar == 72
+    hub.start()
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.save_scene(1, "loud")                               # kick on
+    timers = []
+    hub.scheduler.timer_factory = lambda ms, fn: timers.append(fn)
+    hub.handle_action(Action("pad", 0, 1.0))                # kick -> off at 72
+    hub.handle_action(Action("scene", 1, 1.0))              # kick on at 72
+    timers[1]()                                             # scene fires first
+    timers[0]()                                             # pad timer fires after: must be cancelled
+    assert hub.state.strips["kick"].on is True and hub.scheduler.pending == {}

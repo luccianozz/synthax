@@ -4,6 +4,7 @@ The spider port and the token change on every Sonic Pi boot; both are read
 from gui.log on each use, so a restarted Sonic Pi keeps working.
 """
 import re
+import socket
 from pathlib import Path
 
 from pythonosc.udp_client import SimpleUDPClient
@@ -34,11 +35,30 @@ class SonicPiCommand:
     def _udp_send(port, addr, args):
         SimpleUDPClient("127.0.0.1", port).send_message(addr, args)
 
+    def _target(self):
+        """(port, token) of a Sonic Pi that is actually listening, else None.
+
+        A UDP send to a closed port never fails, so gui.log alone would make the
+        window claim success after Sonic Pi quit: if we can bind the spider port
+        ourselves, nobody is listening there.
+        """
+        pt = read_port_and_token(self.gui_log)
+        if not pt:
+            return None
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.bind(("127.0.0.1", pt[0]))
+            return None
+        except OSError:
+            return pt
+        finally:
+            probe.close()
+
     def reachable(self) -> bool:
-        return read_port_and_token(self.gui_log) is not None
+        return self._target() is not None
 
     def _cmd(self, addr, args) -> bool:
-        pt = read_port_and_token(self.gui_log)
+        pt = self._target()
         if not pt:
             return False
         port, token = pt
@@ -65,5 +85,9 @@ class SonicPiCommand:
 
     def record_stop(self, path) -> bool:
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self.run_code("recording_stop")     # don't leave Sonic Pi recording forever
+            return False
         return self.run_code(f'recording_stop; recording_save "{path}"')

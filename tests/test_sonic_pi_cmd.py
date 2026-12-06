@@ -66,3 +66,29 @@ def test_record_stop_creates_dir_and_saves(tmp_path):            # Review Focus 
     path = tmp_path / "sets" / "x.wav"
     assert c.record_stop(path) is True
     assert path.parent.is_dir() and f'recording_save "{path}"' in sent[-1][1][1]
+
+
+def test_unreachable_when_nothing_listens_on_the_port(tmp_path):    # review #3
+    import socket
+    p = tmp_path / "gui.log"
+    p.write_text(boot(33999, 99))
+    sent = []
+    c = SonicPiCommand(gui_log=p, send=lambda *a: sent.append(a))
+    assert c.reachable() is False and c.run_code("x") is False and sent == []
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 33999))                            # something listens now
+    try:
+        assert c.reachable() is True and c.run_code("x") is True
+    finally:
+        s.close()
+
+
+def test_record_stop_mkdir_failure_still_stops_recording(tmp_path):   # review #4
+    p = tmp_path / "gui.log"
+    p.write_text(boot(33737, 99))
+    blocker = tmp_path / "sets"
+    blocker.write_text("not a dir")
+    sent = []
+    c = SonicPiCommand(gui_log=p, send=lambda port, addr, args: sent.append(args[1]))
+    assert c.record_stop(blocker / "x.wav") is False
+    assert sent == ["recording_stop"]

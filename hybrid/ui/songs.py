@@ -1,4 +1,5 @@
 """Song browser and recorder: runs songs in Sonic Pi, stops it, records the set."""
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -7,6 +8,17 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
 SETS_DIR = Path.home() / "DJMusic" / "sets"
+SONG_NAME_RE = re.compile(r"^\s*song\s+:(\w+)", re.M)
+PATH_ROLE, SONG_ROLE = 256, 257
+
+
+def song_name(path):
+    """The `song :name` a file declares (what Sonic Pi reports as /hub/song), or None."""
+    try:
+        m = SONG_NAME_RE.search(Path(path).read_text(errors="replace"))
+    except OSError:
+        return None
+    return m.group(1) if m else None
 
 
 class SongsPanel(QWidget):
@@ -20,9 +32,10 @@ class SongsPanel(QWidget):
         self.song_list = QListWidget()
         for label, path in songs:
             item = QListWidgetItem(label)
-            item.setData(256, str(path))
+            item.setData(PATH_ROLE, str(path))
+            item.setData(SONG_ROLE, song_name(path))
             self.song_list.addItem(item)
-        self.song_list.itemDoubleClicked.connect(lambda item: self.run.emit(item.data(256)))
+        self.song_list.itemDoubleClicked.connect(lambda item: self.run.emit(item.data(PATH_ROLE)))
         self.run_button = QPushButton("Run")
         self.run_button.clicked.connect(self._run_selected)
         self.stop_button = QPushButton("Stop all")
@@ -50,7 +63,7 @@ class SongsPanel(QWidget):
     def set_current(self, song):
         for i in range(self.song_list.count()):
             item = self.song_list.item(i)
-            item.setSelected(song is not None and (item.text() == song or Path(item.data(256)).stem == song))
+            item.setSelected(song is not None and song in (item.data(SONG_ROLE), item.text(), Path(item.data(PATH_ROLE)).stem))
 
     def set_status(self, text: str):
         self.status.setText(text)
@@ -60,7 +73,7 @@ class SongsPanel(QWidget):
     def _run_selected(self):
         item = self.song_list.currentItem()
         if item:
-            self.run.emit(item.data(256))
+            self.run.emit(item.data(PATH_ROLE))
 
     def _run_path(self, path):
         ok = bool(self.command) and self.command.run_file(path)
@@ -71,23 +84,29 @@ class SongsPanel(QWidget):
         self.set_status("stopped" if ok else "Sonic Pi not reachable")
 
     def _record(self, checked):
-        if not self.command or not self.command.reachable():
-            self.record_button.setChecked(False)
-            self.set_status("Sonic Pi not reachable")
-            return
         if checked:
-            if self.command.record_start():
+            if not self.command or not self.command.reachable():
+                self.record_button.setChecked(False)
+                self.set_status("Sonic Pi not reachable")
+            elif self.command.record_start():
                 self._rec_started = time.monotonic()
                 self._clock.start()
                 self.record_button.setText("■ Stop 0:00")
                 self.set_status("recording Sonic Pi")
             else:
                 self.record_button.setChecked(False)
+                self.set_status("could not start recording")
+            return
+        # stop: always try, whatever the reachability probe says right now
+        path = self.sets_dir / (datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".wav")
+        self._clock.stop()
+        self.record_button.setText("● Record")
+        if self.command and self.command.record_stop(path):
+            self.set_status(f"saved {path}")
         else:
-            path = self.sets_dir / (datetime.now().strftime("%Y-%m-%d_%H-%M") + ".wav")
-            self._clock.stop()
-            self.record_button.setText("● Record")
-            self.set_status(f"saved {path}" if self.command.record_stop(path) else "could not save the recording")
+            self.record_button.setChecked(True)      # keep it armed so Stop can be retried
+            self.record_button.setText("■ Stop (retry)")
+            self.set_status("could not save the recording")
 
     def _tick(self):
         s = int(time.monotonic() - (self._rec_started or 0))

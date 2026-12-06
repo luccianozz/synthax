@@ -5,7 +5,7 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
-from hybrid.state import FREQ_RANGE, KNOWN_FX, STRIP_EQ_DB, EqPoint, MasterState, MixerState, StripState
+from hybrid.state import FREQ_RANGE, FX_BEATS, FX_TYPES, KNOWN_FX, STRIP_EQ_DB, EqPoint, MasterState, MixerState, StripState
 
 VERSION = 1
 
@@ -63,8 +63,30 @@ def _clean_scenes(raw):
         except (TypeError, ValueError):
             continue
         if 0 <= i < 8 and isinstance(sc, dict) and isinstance(sc.get("strips"), dict) and isinstance(sc.get("master"), dict):
-            out[i] = {"name": str(sc.get("name", "")), "strips": sc["strips"], "master": sc["master"]}
+            try:
+                out[i] = {"name": str(sc.get("name", "")),
+                          "strips": {n: _scene_strip(n, d) for n, d in sc["strips"].items() if isinstance(d, dict)},
+                          "master": _scene_master(sc["master"])}
+            except (TypeError, ValueError, KeyError):
+                continue
     return out
+
+
+def _scene_strip(name, d):
+    """A scene's strip entry, through the same cleaning as a strip (scenes.py's dict shape)."""
+    if "eq" in d and d["eq"] and isinstance(d["eq"][0], (list, tuple)):
+        d = dict(d, eq=[{"freq": f, "gain_db": g} for f, g in d["eq"]])
+    s = _clean_strip(name, d)
+    return {"on": s.on, "volume": s.volume, "eq": [[p.freq, p.gain_db] for p in s.eq], "fx": s.fx}
+
+
+def _scene_master(m):
+    fx_type = m.get("fx_type", "echo")
+    beats = float(m.get("fx_beats", 1.0))
+    return {"fx_type": fx_type if fx_type in FX_TYPES else "echo",
+            "fx_on": bool(m.get("fx_on", False)),
+            "fx_mix": _clamp(m.get("fx_mix", 0.5), 0, 1),
+            "fx_beats": min(FX_BEATS, key=lambda b: abs(b - beats))}
 
 
 def _clean_strip(name, s):

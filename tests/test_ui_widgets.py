@@ -104,6 +104,7 @@ def test_scenes_bar_signals(qapp):
     bar.save.connect(lambda i: got.append(("save", i)))
     bar.quantize_changed.connect(lambda q: got.append(("q", q)))
     QTest.mouseClick(bar.buttons[2], Qt.LeftButton)
+    QTest.qWait(500)                                        # single click fires after the double-click interval
     QTest.mouseClick(bar.buttons[2], Qt.RightButton)
     bar.quantize.setCurrentText("phrase")
     assert got == [("recall", 2), ("save", 2), ("q", "phrase")]
@@ -127,3 +128,54 @@ def test_songs_panel_status_and_run(qapp):
     assert "not reachable" in p.status.text()
     p.set_current("demo")
     assert p.song_list.item(0).isSelected()
+
+
+def test_songs_panel_highlights_by_song_name(qapp, tmp_path):           # review #2
+    from hybrid.ui.songs import SongsPanel
+    f = tmp_path / "demo_deep_minimal.rb"
+    f.write_text("song :deep_minimal\nstrip :kick do\nend\n")
+    p = SongsPanel([("demo_deep_minimal", f)])
+    p.set_current("deep_minimal")
+    assert p.song_list.item(0).isSelected()
+
+
+def test_songs_panel_stop_always_resets_and_reports(qapp, tmp_path):   # review #5
+    from hybrid.ui.songs import SongsPanel
+
+    class Cmd:
+        reachable_now = True
+        def reachable(self):
+            return self.reachable_now
+        def record_start(self):
+            return True
+        def record_stop(self, path):
+            return False
+    p = SongsPanel([], command=Cmd(), sets_dir=tmp_path)
+    p.record_button.click()                                 # start
+    assert p.record_button.isChecked() and p._clock.isActive()
+    p.command.reachable_now = False
+    p.record_button.click()                                 # stop while "unreachable": still tries
+    assert not p._clock.isActive() and "could not save" in p.status.text()
+    assert p.record_button.isChecked()                      # kept checked so the user can retry
+    p2 = SongsPanel([], command=Cmd(), sets_dir=tmp_path)
+    p2.command.reachable_now = False
+    p2.record_button.click()
+    assert not p2.record_button.isChecked() and "not reachable" in p2.status.text()
+
+
+def test_scene_double_click_does_not_recall(qapp):                       # review #6
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from hybrid.ui.scenes import ScenesBar
+    bar = ScenesBar()
+    bar.set_scenes({1: {"name": "a"}})
+    got = []
+    bar.recall.connect(lambda i: got.append(("recall", i)))
+    bar._rename = lambda i: got.append(("rename", i))
+    QTest.mouseClick(bar.buttons[1], Qt.LeftButton)
+    QTest.mouseDClick(bar.buttons[1], Qt.LeftButton)
+    QTest.qWait(500)
+    assert got == [("rename", 1)]
+    QTest.mouseClick(bar.buttons[1], Qt.LeftButton)
+    QTest.qWait(500)
+    assert got[-1] == ("recall", 1)

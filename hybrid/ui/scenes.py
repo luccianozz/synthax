@@ -1,12 +1,21 @@
 """Scenes bar: 8 slots. Left-click recalls, right-click saves, double-click renames."""
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QInputDialog, QLabel, QPushButton, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QInputDialog, QLabel, QPushButton, QWidget
 
 
 class SceneButton(QPushButton):
+    """left = recall, right = save, double = rename. A single click is reported only
+    after the double-click interval, so renaming never also recalls."""
     left = Signal()
     right = Signal()
     double = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._single = QTimer(self)
+        self._single.setSingleShot(True)
+        self._single.setInterval(QApplication.doubleClickInterval())
+        self._single.timeout.connect(self.left.emit)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.RightButton:
@@ -15,10 +24,11 @@ class SceneButton(QPushButton):
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.left.emit()
+            self._single.start()
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        self._single.stop()
         self.double.emit()
 
 

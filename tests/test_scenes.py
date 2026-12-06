@@ -59,3 +59,17 @@ def test_corrupt_scene_dropped(tmp_path):
                              "scenes": {"2": "junk", "9": {"name": "out of range", "strips": {}, "master": {}},
                                         "4": {"name": "ok", "strips": {}, "master": {}}}}))
     assert list(load_mix(p).scenes) == [4]
+
+
+def test_loaded_scenes_are_cleaned_like_strips(tmp_path):              # review #7
+    p = tmp_path / "a.mix.json"
+    p.write_text(json.dumps({"version": 1, "master": {}, "strips": {}, "order": [], "scenes": {
+        "0": {"name": "x", "strips": {"kick": {"on": 1, "volume": "2"}},        # no eq/fx, bad types
+              "master": {"fx_type": "bogus", "fx_on": 1, "fx_mix": 3, "fx_beats": 7}}}}))
+    sc = load_mix(p).scenes[0]
+    k = sc["strips"]["kick"]
+    assert k["on"] is True and k["volume"] == 1.0 and len(k["eq"]) == 3 and k["fx"] == []
+    assert sc["master"] == {"fx_type": "echo", "fx_on": True, "fx_mix": 1.0, "fx_beats": 4.0}
+    m = MixerState()
+    m.register(["kick"])
+    assert apply(m, sc) == {"kick"}                                     # and applying it never raises

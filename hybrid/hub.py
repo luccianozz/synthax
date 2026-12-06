@@ -335,6 +335,8 @@ class Hub(QObject):
         scene = self.state.scenes.get(i)
         if not scene:
             return
+        for name in self.state.strips:
+            self.scheduler.cancel(name)      # the scene is the later intention: pending pad toggles go
         for name in apply_scene(self.state, scene):
             s = self.state.strips[name]
             self.send(*strip_msg(s))
