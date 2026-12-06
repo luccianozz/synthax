@@ -256,13 +256,42 @@ def song(name)
   $__mix_song = name.to_s
   $__mix_names = []
   $__mix_last_sent.clear          # the hub clears its strips on /hub/song: report unchanged calls again
+  $__mix_start_bar ||= (__mix_link_beat_logical / MIX_BAR_BEATS).floor   # no hub mark yet: bar 1 = this Run's bar
   osc_send *$__mix_hub, "/hub/song", name.to_s
   __mix_listen
 end
 
-def strip(name, &body)
+# ---- blocks (M11): a strip plays only inside its bars, counted from the song start ----
+# Sonic Pi reads Link itself; the hub only says which bar is bar 1 (/mix/start).
+MIX_BAR_BEATS = 4
+MIX_BEAT_EPS = 0.02           # a sleep that lands a hair before the boundary still counts as on it
+$__mix_blocks ||= {}
+$__mix_start_bar ||= nil      # Link bar index of song bar 1
+
+def __mix_blocks(from, to, blocks)
+  blocks = [[from, to]] if blocks.nil? && from
+  return [] unless blocks.is_a?(Array)
+  ok = blocks.all? { |b| b.is_a?(Array) && b.size == 2 && b[0].is_a?(Integer) && (b[1].nil? || (b[1].is_a?(Integer) && b[1] >= b[0])) }
+  ok ? blocks : []
+end
+
+def __mix_in_block?(blocks, bar) = blocks.empty? || blocks.any? { |f, t| bar >= f && (t.nil? || bar <= t) }
+def __mix_link_beat_now = @link_api.link_get_now_beat_and_phase[1].to_f
+def __mix_link_beat_logical = @link_api.link_get_beat_at_clock_time(__get_spider_time + __current_sched_ahead_time).to_f
+def __mix_song_bar(link_beat) = ((link_beat + MIX_BEAT_EPS) / MIX_BAR_BEATS).floor - ($__mix_start_bar || 0) + 1
+def __mix_apply_start(n) = $__mix_start_bar = (__mix_link_beat_now / MIX_BAR_BEATS).round - n.to_i + 1
+
+# Sleep to the next bar boundary from logical time, in Link beats (follows tempo changes).
+# Never `link`: it targets the boundary 0.5 s after *real* time and can skip a bar.
+def __mix_wait_bar
+  phase = (__mix_link_beat_logical + MIX_BEAT_EPS) % MIX_BAR_BEATS - MIX_BEAT_EPS   # -eps..4-eps: just under a boundary counts as on it
+  with_bpm(:link) { sleep MIX_BAR_BEATS - phase }
+end
+
+def strip(name, from: nil, to: nil, blocks: nil, &body)
   name = name.to_sym
-  osc_send *$__mix_hub, "/hub/register", name.to_s, $__mix_order
+  $__mix_blocks[name] = __mix_blocks(from, to, blocks)
+  osc_send *$__mix_hub, "/hub/register", name.to_s, $__mix_order, JSON.generate($__mix_blocks[name])
   $__mix_names << name.to_s unless $__mix_names.include?(name.to_s)
   $__mix_order += 1
   __mix_listen
@@ -270,6 +299,8 @@ def strip(name, &body)
     use_osc *$__mix_hub
     Thread.current[:__mix_strip] = name
     $__mix_threads[name] = Thread.current
+    bl = $__mix_blocks[name] || []            # read each pass: a re-Run can change the blocks
+    __mix_guard("block") { __mix_wait_bar until __mix_in_block?(bl, __mix_song_bar(__mix_link_beat_logical)) } unless bl.empty?
     fx_nodes = {}
     $__mix_fx_nodes[name] = fx_nodes          # the user's fx: rebuilt each pass, controllable meanwhile
     __mix_nest(__mix_fx_specs($__mix_fx[name] || []), fx_nodes, &body)
@@ -367,12 +398,13 @@ end
 def __mix_hello
   $__mix_last_sent.clear          # a (re)started hub needs every call again, changed or not
   osc_send *$__mix_hub, "/hub/song", $__mix_song if $__mix_song
-  $__mix_names.each_with_index { |n, i| osc_send *$__mix_hub, "/hub/register", n, i }
+  $__mix_names.each_with_index { |n, i| osc_send *$__mix_hub, "/hub/register", n, i, JSON.generate($__mix_blocks[n.to_sym] || []) }
   m = $__mix_master
   $__mix_sets.each { |k, v| osc_send *$__mix_hub, "/hub/set", k.to_s, __mix_enc_json(v) }
   osc_send *$__mix_hub, "/hub/master_is", m[:volume].to_f, m[:low].to_f, m[:mid].to_f, m[:high].to_f,
            (m[:cue] ? 1 : 0), m[:cue_level].to_f, (m[:xf] || 1.0).to_f,
            (m[:fx_type] || "echo").to_s, (m[:fx_on] ? 1 : 0), (m[:fx_mix] || 0.5).to_f, (m[:fx_beats] || 1.0).to_f
+  osc_send *$__mix_hub, "/hub/bar_is", __mix_song_bar(__mix_link_beat_now) if $__mix_start_bar
 end
 
 # Control loops: started (or kept) by every song/strip call, so they survive Stop.
@@ -414,5 +446,11 @@ def __mix_listen
     use_real_time
     name, chain = sync "/osc*/mix/fx"
     __mix_guard("/mix/fx") { __mix_apply_fx(name, chain) }
+  end
+
+  live_loop :__mix_in_start do
+    use_real_time
+    n = sync("/osc*/mix/start")[0]
+    __mix_guard("/mix/start") { __mix_apply_start(n) }
   end
 end

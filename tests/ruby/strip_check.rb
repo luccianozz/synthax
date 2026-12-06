@@ -14,6 +14,9 @@ def control(node, **opts)
 end
 
 load File.expand_path("../../sonicpi/strip.rb", __dir__)
+$link_beat = 0.0   # M11: Link stubs, needed as soon as song() runs
+def __mix_link_beat_now = $link_beat         # real-time Link beat, replaced for the checks
+def __mix_link_beat_logical = $link_beat     # the thread's logical time as a Link beat
 
 opts = __mix_eq_opts(100, -60, 1000, 0, 8000, 6, MIX_MASTER_EQ_NODES)
 raise "low kill split over 4 nodes: #{opts[:low_shelf]}" unless opts[:low_shelf] == -1.0
@@ -81,7 +84,7 @@ strip(:hat) {}
 $sent.clear
 __mix_hello
 raise "hello replies: #{$sent.inspect}" unless $sent[0] == ["/hub/song", "s"] &&
-  $sent[1] == ["/hub/register", "kick", 0] && $sent[2] == ["/hub/register", "hat", 1] &&
+  $sent[1] == ["/hub/register", "kick", 0, "[]"] && $sent[2] == ["/hub/register", "hat", 1, "[]"] &&
   $sent[3][0] == "/hub/master_is" && $sent[3].size == 12
 puts "hello ok"
 
@@ -275,3 +278,50 @@ Thread.current[:__mix_strip] = nil
 def __mix_listen = raise("boom")
 live_loop(:plain2) {}
 puts "m10 review fixes ok"
+
+# ===== M11 blocks =====
+def __mix_listen = nil                       # the M-2 check above made it raise
+$slept = []
+def sleep(x) = ($slept << x.round(6); $link_beat = ($link_beat + x).round(6))
+def with_bpm(_b) = yield
+$body_runs = 0
+raise "no blocks = always" unless __mix_in_block?([], 999)
+raise "inclusive range" unless __mix_in_block?([[17, 64]], 17) && __mix_in_block?([[17, 64]], 64) && !__mix_in_block?([[17, 64]], 65) && !__mix_in_block?([[17, 64]], 16)
+raise "open end" unless __mix_in_block?([[17, nil]], 1000) && !__mix_in_block?([[17, nil]], 3)
+raise "from/to -> blocks" unless __mix_blocks(17, 64, nil) == [[17, 64]] && __mix_blocks(nil, nil, nil) == [] && __mix_blocks(17, nil, nil) == [[17, nil]]
+raise "blocks list" unless __mix_blocks(nil, nil, [[17, 32], [49, 64]]) == [[17, 32], [49, 64]]
+raise "bad blocks ignored" unless __mix_blocks("17", nil, nil) == [] && __mix_blocks(20, 10, nil) == [] && __mix_blocks(nil, nil, 5) == [] && __mix_blocks(nil, nil, [[1]]) == []
+# song bar from a link beat and the start mark
+$__mix_start_bar = 10
+raise "song bar" unless __mix_song_bar(40.0) == 1 && __mix_song_bar(43.99) == 2 && __mix_song_bar(104.0) == 17   # 43.99 + eps rounds up to bar 11
+# /mix/start: the nearest bar boundary now is song bar n
+$link_beat = 47.8; __mix_apply_start(5)             # nearest boundary = beat 48 = link bar 12 -> song bar 5 -> start 8
+raise "start from hub: #{$__mix_start_bar}" unless $__mix_start_bar == 8
+$link_beat = 48.9; __mix_apply_start(5)
+raise "start rounds nearest" unless $__mix_start_bar == 8
+# song sets the start from its own bar only when none is known
+$__mix_start_bar = nil; $link_beat = 50.0; song(:b)
+raise "song sets start when none known" unless $__mix_start_bar == 12
+$__mix_start_bar = 8; song(:b)
+raise "song keeps a known start" unless $__mix_start_bar == 8
+# register carries the blocks
+$sent.clear
+strip(:hat, from: 17, to: 64) {}
+reg = $sent.find { |m| m[0] == "/hub/register" && m[1] == "hat" }
+raise "register blocks: #{reg.inspect}" unless reg && JSON.parse(reg[3]) == [[17, 64]]
+$sent.clear; strip(:kick) {}
+raise "no blocks -> []" unless JSON.parse($sent.find { |m| m[0] == "/hub/register" }[3]) == []
+# waiting: outside its block the strip sleeps to the next bar and re-checks; inside it runs at once
+$__mix_start_bar = 10; $link_beat = 45.5; $slept.clear; $body_runs = 0
+strip(:hat2, from: 3, to: 4) { $body_runs += 1 }     # song bar 2 now; bar 3 starts at beat 48
+raise "slept to the boundary then ran: #{$slept.inspect} #{$body_runs}" unless $slept == [2.5] && $body_runs == 1 && $link_beat == 48.0
+$link_beat = 56.0; $slept.clear; $body_runs = 0        # song bar 5 (exactly on the boundary): outside -> a full bar, still outside, another
+strip(:hat3, from: 7) { $body_runs += 1 }
+raise "full bars from a boundary: #{$slept.inspect}" unless $slept == [4.0, 4.0] && $body_runs == 1 && $link_beat == 64.0
+$link_beat = 52.0; $slept.clear; $body_runs = 0
+strip(:hat4, from: 3, to: 4) { $body_runs += 1 }     # song bar 4, inside: no sleep
+raise "inside: no wait" unless $slept.empty? && $body_runs == 1
+# hello reports the song bar at real now
+$sent.clear; $link_beat = 61.0; __mix_hello
+raise "hello reports bar" unless $sent.include?(["/hub/bar_is", 6])
+puts "m11 blocks ok"
