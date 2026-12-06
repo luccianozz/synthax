@@ -86,16 +86,19 @@ $__mix_nodes[:kick] = { m_level: :ml }
 __mix_apply_master(0.5, 0, 0, 0, 0, 0.8, 0.5)
 raise "master level = volume * xf: #{$controlled.inspect}" unless $controlled.include?([:ml, { amp: 0.25 }])
 
-# M6 Task 6: four fixed master fx nodes, selected by wet amount
+# M6 Task 6: master fx node exists only while FX is on (per-pass chain cost); live-controlled when present
 $controlled.clear
-$__mix_nodes[:kick] = { m_echo: :echo, m_lpf: :lpf, m_hpf: :hpf, m_reverb: :reverb }
-__mix_apply_fx_master("echo", 1, 0.3, 0.5)
-raise "echo selected: #{$controlled.inspect}" unless $controlled.include?([:echo, { mix: 0.3, phase: 0.5 }]) && $controlled.include?([:lpf, { mix: 0 }])
+$__mix_master.merge!(fx_on: false, fx_type: "echo")
+raise "fx off: no nodes" unless __mix_master_fx_opts.empty?
+$__mix_master.merge!(fx_on: true, fx_mix: 0.3, fx_beats: 0.5)
+raise "fx on: one node" unless __mix_master_fx_opts == [[:m_fx, :echo, { decay: 4, mix: 0.3, phase: 0.5 }]]
+$__mix_nodes[:kick] = { m_fx: :echo }
+$__mix_fx_running[:kick] = "echo"
+__mix_apply_fx_master("echo", 1, 0.4, 1.0)
+raise "same type: live control: #{$controlled.inspect}" unless $controlled == [[:echo, { mix: 0.4, phase: 1.0 }]]
 $controlled.clear
-__mix_apply_fx_master("lpf", 1, 0.3, 0.5)
-raise "lpf selected: #{$controlled.inspect}" unless $controlled.include?([:echo, { mix: 0, phase: 0.5 }]) && $controlled.include?([:lpf, { mix: 0.3 }])
-$controlled.clear
-__mix_apply_fx_master("lpf", 0, 0.3, 0.5)
-raise "fx off = all dry" unless $controlled.include?([:lpf, { mix: 0 }])
-raise "bad type ignored" unless (__mix_apply_fx_master("bogus", 1, 0.3, 0.5); $__mix_master[:fx_type] == "lpf")
+__mix_apply_fx_master("lpf", 1, 0.4, 1.0)
+raise "type change: dry the old node, rebuild next pass: #{$controlled.inspect}" unless $controlled == [[:echo, { mix: 0 }]]
+__mix_apply_fx_master("bogus", 1, 0.3, 0.5)
+raise "bad type ignored" unless $__mix_master[:fx_type] == "lpf"
 puts "m6 master ok"

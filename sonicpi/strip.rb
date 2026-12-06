@@ -57,30 +57,35 @@ def __mix_master_amp
   $__mix_master[:volume].to_f * ($__mix_master[:xf] || 1.0).to_f
 end
 
-# Master beat FX: all four nodes are always in the chain; the selected one gets the
-# wet amount, the others 0, so switching type is a live control, not a rebuild.
-MIX_FX = { "echo" => [:m_echo, :echo, { decay: 4 }], "lpf" => [:m_lpf, :lpf, { cutoff: 70 }],
-           "hpf" => [:m_hpf, :hpf, { cutoff: 90 }], "reverb" => [:m_reverb, :reverb, { room: 0.8 }] }
+# Master beat FX. One node, only while FX is on: a 1-beat loop cannot afford
+# four extra effects per pass (the kick died of "too far behind time" with them).
+# Wet amount and echo length are live; switching type or turning it on/off lands
+# at each strip's next pass (M7's persistent chain removes that wait).
+MIX_FX = { "echo" => [:echo, { decay: 4 }], "lpf" => [:lpf, { cutoff: 70 }],
+           "hpf" => [:hpf, { cutoff: 90 }], "reverb" => [:reverb, { room: 0.8 }] }
+$__mix_fx_running ||= {}   # strip -> fx type its current pass was built with
 
 def __mix_master_fx_opts
   m = $__mix_master
-  MIX_FX.map do |type, (key, fx, base)|
-    wet = (m[:fx_on] && m[:fx_type] == type) ? m[:fx_mix].to_f : 0
-    opts = base.merge(mix: wet)
-    opts[:phase] = m[:fx_beats].to_f if fx == :echo
-    [key, fx, opts]
-  end
+  return [] unless m[:fx_on] && MIX_FX.key?(m[:fx_type])
+  fx, base = MIX_FX[m[:fx_type]]
+  opts = base.merge(mix: m[:fx_mix].to_f)
+  opts[:phase] = m[:fx_beats].to_f if fx == :echo
+  [[:m_fx, fx, opts]]
 end
 
 def __mix_apply_fx_master(type, on, mix, beats)
   return unless MIX_FX.key?(type.to_s)
-  $__mix_master.merge!(fx_type: type.to_s, fx_on: on == 1, fx_mix: mix.to_f, fx_beats: beats.to_f)
-  $__mix_nodes.each_value do |n|
-    __mix_master_fx_opts.each do |key, fx, opts|
-      next unless n[key]
-      live = { mix: opts[:mix] }
-      live[:phase] = opts[:phase] if fx == :echo
-      control n[key], **live
+  m = $__mix_master
+  m.merge!(fx_type: type.to_s, fx_on: on == 1, fx_mix: mix.to_f, fx_beats: beats.to_f)
+  $__mix_nodes.each do |name, n|
+    next unless n[:m_fx]
+    if $__mix_fx_running[name] == m[:fx_type] && m[:fx_on]
+      live = { mix: m[:fx_mix].to_f }
+      live[:phase] = m[:fx_beats].to_f if MIX_FX[m[:fx_type]][0] == :echo
+      control n[:m_fx], **live
+    else
+      control n[:m_fx], mix: 0        # old type or FX off: dry until the next pass rebuilds
     end
   end
 end
@@ -135,7 +140,9 @@ def strip(name, &body)
     specs = [[:m_level, :level, { amp: __mix_master_amp }],
              [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
     MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
-    __mix_master_fx_opts.each { |key, fx, opts| specs << [key, fx, opts] }
+    fx_specs = __mix_master_fx_opts
+    $__mix_fx_running[name] = fx_specs.empty? ? nil : m[:fx_type]
+    specs.concat(fx_specs)
     specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
     specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
     specs.concat(__mix_fx_specs($__mix_fx[name] || []))
