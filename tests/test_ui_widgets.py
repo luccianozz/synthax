@@ -355,3 +355,17 @@ def test_timeline_rows_fixed_and_blocks_clipped(qapp):            # M13, Review 
     assert t.first_bar() > 8
     assert all(r.left() >= LABEL_W for r in t.block_rects())      # nothing over the names
     t.grab()
+
+
+def test_timeline_click_maps_to_bar(qapp):                         # M15: names column ignored, scrolled view
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from hybrid.ui.timeline import TimelineWidget
+    t = TimelineWidget(); t.set_blocks(["kick"], {"kick": [(17, 64)]}); t.resize(670, 60)
+    got = []; t.bar_clicked.connect(got.append)
+    x17 = 70 + (17 - 1 + 0.5) * 600 / 64
+    QTest.mouseClick(t, Qt.LeftButton, pos=QPoint(int(x17), 30))
+    QTest.mouseClick(t, Qt.LeftButton, pos=QPoint(20, 30))          # on the names: nothing
+    assert got == [17]
+    t.set_position(200)                                              # scrolled
+    assert t.first_bar() > 1 and t.bar_at(70 + 0.5 * 600 / 64) == t.first_bar()

@@ -1,5 +1,5 @@
 """Timeline (M11): one row per strip, bars across, its blocks drawn, a playhead at the song bar."""
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -12,6 +12,7 @@ INSIDE, OUTSIDE, PLAYHEAD, GRID, PHRASE = QColor("#4caf50"), QColor("#2e7d32"), 
 
 
 class TimelineWidget(QWidget):
+    bar_clicked = Signal(int)          # M15: click a bar to play from it
     def __init__(self):
         super().__init__()
         self._rows: list[tuple[str, list]] = []
@@ -65,6 +66,18 @@ class TimelineWidget(QWidget):
                 if not r.isEmpty():
                     out.append((r, self._pos is not None and f <= self._pos <= end))
         return out
+
+    def bar_at(self, x: float):
+        """The song bar under x, or None over the names column."""
+        if x < LABEL_W:
+            return None
+        bw = max(1, self.width() - LABEL_W) / self.span()
+        return self.first_bar() + int((x - LABEL_W) // bw)
+
+    def mousePressEvent(self, e):
+        bar = self.bar_at(e.position().x())
+        if bar is not None:
+            self.bar_clicked.emit(bar)
 
     def block_rects(self):
         return [r for r, _ in self._blocks()]

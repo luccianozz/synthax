@@ -17,6 +17,12 @@ class PhraseCounter:
         self.start_bar = round(beat / BAR_BEATS)
         self.marked = True
 
+    def jump(self, beat: float, song_bar: int):
+        """The next bar line becomes this song bar (a real mark: the hub owns it)."""
+        next_bar = int(beat // BAR_BEATS) + 1
+        self.start_bar = next_bar - max(1, int(song_bar)) + 1
+        self.marked = True
+
     def adopt(self, song_bar: float, link_bar: float):
         """Sonic Pi says it is at this song position while we are at this Link position (hub restart).
         Positions in bars, fractional: latency between the two readings cancels out."""

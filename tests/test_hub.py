@@ -821,3 +821,15 @@ def test_adopted_bar_is_not_sent_as_a_mark(hub_with_link, sent):    # M13 review
     assert hub.phrase.marked is True and sent[-1][0] == "/mix/start"
     hub.handle_osc("/hub/bar_is", [7.0])
     assert hub.phrase.start_bar == 20                         # marked: Sonic Pi's answer is stale
+
+
+def test_jump_marks_and_sends(hub_with_link, sent):                # M15
+    hub, link = hub_with_link
+    link.beat = 48.5
+    assert hub.jump_to(95) is True
+    assert hub.phrase.marked and hub.phrase.song_bar(13) == 95
+    assert sent[-1] == ("/mix/start", [48.5 / 4 - hub.phrase.start_bar + 1])
+
+
+def test_jump_without_peers_does_nothing(hub, sent):
+    assert hub.jump_to(95) is False and not any(m[0] == "/mix/start" for m in sent)

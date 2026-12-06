@@ -227,3 +227,11 @@ def test_window_timeline_scrolls_with_many_strips(qapp):            # M13
     assert w.timeline_scroll.widget() is w.timeline and w.timeline_scroll.maximumHeight() == 140
     assert w.timeline.minimumHeight() > 140                       # taller than its viewport: it scrolls
     assert w.minimumSizeHint().height() <= 560
+
+
+def test_timeline_click_jumps(qapp, monkeypatch):                  # M15
+    hub, w, _ = make(qapp)
+    calls = []
+    monkeypatch.setattr(hub, "jump_to", lambda n: calls.append(n) or True)
+    w.timeline.bar_clicked.emit(95)
+    assert calls == [95]

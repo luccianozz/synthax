@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self.inspector.set_edited.connect(hub.set_value)
         self.top.tempo_set.clicked.connect(lambda: hub.ramp_tempo(self.top.tempo_entry.value()))
         self.top.phrase_button.clicked.connect(self._mark_phrase)
+        self.timeline.bar_clicked.connect(self._jump)
         hub.scenes_changed.connect(lambda: self.scenes.set_scenes(hub.state.scenes))
         self.scenes.recall.connect(hub.recall_scene)
         self.scenes.save.connect(lambda i: hub.save_scene(i))
@@ -295,6 +296,10 @@ class MainWindow(QMainWindow):
         snap = getattr(self, "_snap", None)
         if snap:
             self.top.bpm.setText(f"{snap.bpm:.1f} BPM (centre {self.hub.tempo_centre:.1f}) · LINK {snap.peers} peer{'s' * (snap.peers != 1)}")
+
+    def _jump(self, bar):
+        if self.hub.jump_to(bar):
+            self._show_phrase()
 
     def _mark_phrase(self):
         if not self.hub.mark_start():                  # no Link peers: the hub cannot place the bar, mark ours

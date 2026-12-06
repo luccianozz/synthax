@@ -517,6 +517,15 @@ class Hub(QObject):
         self._send_start()
         return True
 
+    def jump_to(self, song_bar: int) -> bool:
+        """Play from this song bar at the next bar line. False without Link peers."""
+        snap = self._peers_snap()
+        if not snap:
+            return False
+        self.phrase.jump(snap.beat, song_bar)
+        self._send_start()
+        return True
+
     def _send_start(self):
         snap = self._peers_snap()
         if snap and self.phrase.marked:          # an adopted bar stays Sonic Pi's: it may restart it on Stop + Run

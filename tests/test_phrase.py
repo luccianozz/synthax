@@ -23,3 +23,10 @@ def test_unmarked_and_nearest_bar():
     assert p.position(30) == (5, 11)   # phrase maths follow the mark
     p.adopt(song_bar=4.25, link_bar=12.25)    # positions in bars, fractions cancel
     assert p.start_bar == 9
+
+
+def test_jump_makes_next_bar_line_the_target():                   # M15
+    p = PhraseCounter(); p.jump(48.5, 95)        # link bar 12 now; next bar line = bar 13
+    assert p.song_bar(13) == 95 and p.marked is True
+    p.jump(48.5, -3)
+    assert p.song_bar(13) == 1                  # clamped
