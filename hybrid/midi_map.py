@@ -13,7 +13,7 @@ SCENE_NOTES = list(range(32, 40))
 SCENE_SAVE_CH = 11          # SHIFT + BEAT JUMP pad saves the scene (same notes on the next channel, as HOT CUE)
 CUE_CH = 2                  # deck 2 headphone CUE (verified in the v1 spike)
 CUE_NOTE = 84
-PHRASE_MARK_CH = 2          # M11: SHIFT + deck 2 CUE marks the song start (guess; captured in M11 Task 5)
+PHRASE_MARK_CH = 2          # M11: SHIFT + deck 2 CUE marks the song start (captured 2026-12-06, spike/midi_m11.csv)
 PHRASE_MARK_NOTE = 104
 # M6 controls (captured 2026-12-06, spike/midi_m6.csv)
 TEMPO_CC = 0                # deck 2 tempo slider, 14-bit (LSB on 32)
