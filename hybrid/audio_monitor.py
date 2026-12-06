@@ -30,6 +30,15 @@ def band_edges(rate: int, n: int = BANDS) -> list:
     return [F_LO * (hi / F_LO) ** (i / n) for i in range(n + 1)]
 
 
+def pick_device(devices, substring="BlackHole") -> int:
+    """BlackHole 16ch (the loopback the README sets up) first, else the one with most inputs."""
+    found = [i for i, d in enumerate(devices) if substring in d["name"] and d["max_input_channels"] > 0]
+    if not found:
+        raise ValueError(f"no {substring} input device")
+    exact = [i for i in found if devices[i]["name"] == f"{substring} 16ch"]
+    return exact[0] if exact else max(found, key=lambda i: devices[i]["max_input_channels"])
+
+
 @dataclass
 class SideFrame:
     """Sonic Pi's pair (BlackHole 3-4)."""
@@ -88,8 +97,7 @@ class AudioMonitor:
             except Exception:
                 pass
             devices = sd.query_devices()
-            found = [i for i, d in enumerate(devices) if self.device_substring in d["name"] and d["max_input_channels"] > 0]
-            idx = max(found, key=lambda i: devices[i]["max_input_channels"])   # BlackHole 16ch over 2ch
+            idx = pick_device(devices, self.device_substring)
             rate = int(devices[idx]["default_samplerate"])
             self._start_fake(rate)
             self._stream = sd.InputStream(device=idx, channels=min(4, devices[idx]["max_input_channels"]),
@@ -126,7 +134,7 @@ class AudioMonitor:
         self._spectrum = np.zeros(BANDS)
         self._ring1 = None           # Sonic Pi's pair: created by the first 4-channel block
         self._peak1 = self._mix_peak = 0.0
-        self._last_nonzero1_t = self.clock()
+        self._last_nonzero1_t = float("-inf")    # silent until it carries something
         self._spectrum1 = np.zeros(BANDS)
         self._edges = band_edges(rate)
         self.alive = True

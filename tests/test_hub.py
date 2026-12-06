@@ -795,3 +795,11 @@ def test_real_master_clip_is_held(hub):                             # review I2
     clips = []; hub.clip.connect(lambda on, est: clips.append((on, est)))
     hub.tick(); hub.tick()
     assert clips == [(True, False), (True, False)]                   # the next quiet tick still shows it
+
+
+def test_levels_emitted_before_the_frame(hub):                     # M13: the window reads this tick's sonic_playing
+    _hub_with_frame(hub, _frame())
+    order = []
+    hub.levels.connect(lambda _: order.append("levels")); hub.audio_frame.connect(lambda _: order.append("frame"))
+    hub.tick()
+    assert order == ["levels", "frame"]

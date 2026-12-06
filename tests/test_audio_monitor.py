@@ -1,6 +1,7 @@
 import math
 
 import numpy as np
+import pytest
 
 from hybrid.audio_monitor import AudioMonitor, band_edges
 
@@ -193,3 +194,23 @@ def test_mix_clip_sums_pairs():                                    # Review Focu
     assert f.mix_clip and not f.clip and not f.sonic.clip
     m.process(np.full((1024, 4), 0.3, dtype="float32"))
     assert m.read().mix_clip is False
+
+
+# ---- M13 ----
+
+def test_pick_device_prefers_blackhole_16ch():
+    from hybrid.audio_monitor import pick_device
+    devs = [{"name": "BlackHole 64ch", "max_input_channels": 64}, {"name": "BlackHole 2ch", "max_input_channels": 2},
+            {"name": "BlackHole 16ch", "max_input_channels": 16}, {"name": "Mic", "max_input_channels": 1}]
+    assert pick_device(devs) == 2
+    assert pick_device(devs[:2]) == 0                      # no 16ch: most channels
+    with pytest.raises(ValueError):
+        pick_device(devs[3:])
+
+
+def test_sonic_pair_starts_silent():
+    m = AudioMonitor(); m._start_fake(rate=48000)
+    m.process(np.zeros((2048, 4), dtype="float32"))
+    assert m.read().sonic.silent is True                   # dead from the start, not "live" for 3 s
+    m.process(tone4(1000, 200, 48000, 2048))
+    assert m.read().sonic.silent is False

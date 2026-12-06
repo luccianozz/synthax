@@ -1,3 +1,5 @@
+import pytest
+
 from hybrid.sonic_pi_audio import switch
 
 TOML = '''# comment: sound_card_name = "x"
@@ -29,3 +31,16 @@ def test_switch_rejects_unknown_mode(tmp_path):
     else:
         raise AssertionError("unknown mode accepted")
     assert f.read_text() == TOML
+
+
+def test_switch_fails_when_keys_are_only_commented(tmp_path):      # Review Focus 4
+    f = tmp_path / "t.toml"; text = '# sound_card_name = ""\n# num_outputs = 2\n'; f.write_text(text)
+    with pytest.raises(ValueError, match="sound_card_name"):
+        switch(f, "laptop")
+    assert f.read_text() == text
+
+
+def test_switch_accepts_loose_spacing(tmp_path):
+    f = tmp_path / "t.toml"; f.write_text('sound_card_name="x"\nnum_outputs=4\n')
+    switch(f, "ddj")
+    assert f.read_text() == 'sound_card_name = "Sonic Pi Out"\nnum_outputs = 8\n'

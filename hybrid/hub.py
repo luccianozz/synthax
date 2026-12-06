@@ -296,8 +296,8 @@ class Hub(QObject):
             self._mix_clip_until = time.monotonic() + CLIP_HOLD_SECONDS
         out["deck1_clip"] = time.monotonic() < self._deck1_clip_until
         out["mix_clip"] = time.monotonic() < self._mix_clip_until
+        self.levels.emit(out)               # first: the window's frame handler reads this tick's sonic_playing
         self.audio_frame.emit(frame)
-        self.levels.emit(out)
         self.clip.emit(self.last_clip, not real)
         self._levels = {k: v * METER_DECAY for k, v in self._levels.items()}
         if time.monotonic() - self._last_check >= RETRY_SECONDS:
