@@ -82,3 +82,14 @@ def test_mono_input_is_accepted():
     m._start_fake(rate=48000)
     m.process(np.full((3000, 1), 0.2, dtype="float32"))   # longer than the 50 ms RMS window
     assert m.read().rms[0] > 0.19 and m.read().rms[1] > 0.19
+
+
+def test_spectrum_is_in_decibels_so_quiet_music_is_visible():
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 4096, amp=0.05))         # -26 dBFS: typical music band level
+    assert max(m.read().spectrum) > 0.3
+    m2 = AudioMonitor()
+    m2._start_fake(rate=48000)
+    m2.process(tone(1000, 48000, 4096, amp=1.0))
+    assert max(m2.read().spectrum) > max(m.read().spectrum)

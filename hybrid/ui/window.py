@@ -8,7 +8,7 @@ from hybrid.songs import default_dirs, list_songs
 from hybrid.sonic_pi_cmd import SonicPiCommand
 from hybrid.ui.scenes import ScenesBar
 from hybrid.ui.songs import SongsPanel
-from hybrid.ui.strip import MasterStripWidget, StripWidget
+from hybrid.ui.strip import MasterStripWidget, Meter, StripWidget
 from hybrid.ui.waveform import WaveformWidget
 
 TICK_MS = 33
@@ -53,6 +53,11 @@ class Deck1Panel(QWidget):
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("<b>DECK 1</b>"))
         row = QHBoxLayout()
+        self.level = Meter()
+        col = QVBoxLayout()
+        col.addWidget(self.level)
+        col.addWidget(QLabel("lvl"))
+        row.addLayout(col)
         for key in ("volume", "low", "mid", "high"):
             col = QVBoxLayout()
             bar = QProgressBar()
@@ -65,6 +70,9 @@ class Deck1Panel(QWidget):
             col.addWidget(QLabel("fdr" if key == "volume" else key[:3]))
             row.addLayout(col)
         lay.addLayout(row)
+
+    def set_level(self, v):
+        self.level.set_level(v)
 
     def set_values(self, values):
         for k, v in values.items():
@@ -192,6 +200,7 @@ class MainWindow(QMainWindow):
         for n, w in self.strips.items():
             w.set_level(levels.get(n, 0))
         self.master.set_level(levels.get("master", 0))
+        self.deck1.set_level(levels.get("deck1", 0))
 
     def _audio(self, frame):
         self.top.loopback.setText("" if frame else "no loopback (meters estimated)")

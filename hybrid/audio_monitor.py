@@ -152,7 +152,8 @@ class AudioMonitor:
             sel = (freqs >= self._edges[i]) & (freqs < self._edges[i + 1])
             if sel.any():
                 bands[i] = float(np.max(mag[sel]))
-        bands = np.clip(bands, 0, 1)
+        # dB scale: -60 dBFS .. 0 dBFS -> 0 .. 1, so real music (around -30 dB per band) is visible
+        bands = np.clip((20 * np.log10(np.maximum(bands, 1e-6)) + 60) / 60, 0, 1)
         self._spectrum = np.maximum(bands, self._spectrum * SPECTRUM_RELEASE)
         self._spectrum[self._spectrum < 1e-4] = 0.0
         return AudioFrame(rms=rms, peak=peak, clip=peak >= CLIP_PEAK, spectrum=self._spectrum.tolist(),

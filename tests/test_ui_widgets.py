@@ -208,3 +208,10 @@ def test_master_clip_label_real_vs_estimated(qapp):
     assert "est." not in m.clip_label.text() and "CLIP" in m.clip_label.text()
     m.set_clip(True)
     assert "est." in m.clip_label.text()
+
+
+def test_deck1_panel_has_a_real_level_meter(qapp):
+    from hybrid.ui.window import Deck1Panel
+    p = Deck1Panel()
+    p.set_level(0.5)
+    assert p.level.level == 0.5
