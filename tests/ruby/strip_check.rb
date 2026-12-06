@@ -45,14 +45,15 @@ specs = __mix_fx_specs([{ "name" => "lpf", "params" => { "cutoff" => 70 } }, { "
                         { "name" => "reverb" }, { "name" => "echo", "params" => { "mix" => "x" } }])
 raise "fx specs: #{specs.inspect}" unless specs == [[:fx0, :lpf, { cutoff: 70 }], [:fx2, :reverb, {}]]
 
-# review #2: same chain names -> running fx nodes are controlled now, not at the next pass
+# review #2 (v1) / M7 review #1: the user's fx nodes built in the pass are controlled live
 $controlled.clear
 $__mix_fx[:kick] = [{ "name" => "lpf", "params" => { "cutoff" => 70 } }]
-$__mix_nodes[:kick][:fx0] = :lpfnode
+$__mix_fx_nodes[:kick] = { fx0: :lpfnode }    # what a pass through `wrapped` stores (checked below through strip)
 __mix_apply_fx("kick", '[{"name": "lpf", "params": {"cutoff": 90}}]')
 raise "live fx control: #{$controlled.inspect}" unless $controlled == [[:lpfnode, { cutoff: 90 }]]
 __mix_apply_fx("kick", '[{"name": "hpf", "params": {"cutoff": 30}}]')
 raise "chain change waits for next pass" unless $controlled.size == 1 && $__mix_fx[:kick][0]["name"] == "hpf"
+$__mix_fx_nodes.clear
 
 # review #5: KEEP leaves Sonic Pi's own master values alone
 $__mix_master.merge!(volume: 0.7, low: -60.0, cue: true)
@@ -113,7 +114,28 @@ $chains.clear
 strip(:kick) { }
 raise "user fx per pass: #{$chains.map(&:first).inspect}" unless $chains.map(&:first) == [:lpf]
 raise "user fx not kept as strip nodes" if $__mix_nodes[:kick].key?(:fx0)
+raise "user fx nodes kept in their own registry" unless $__mix_fx_nodes[:kick][:fx0].is_a?(FakeNode)
+$controlled.clear
+__mix_apply_fx("kick", '[{"name": "lpf", "params": {"cutoff": 95}}]')
+raise "dial on a user fx is live: #{$controlled.inspect}" unless $controlled == [[$__mix_fx_nodes[:kick][:fx0], { cutoff: 95 }]]
 $__mix_fx[:kick] = []
+
+# M7 review #3: a loop whose thread died (body raised) must rebuild its chain on Run
+dead = Thread.new {}; dead.join
+$__mix_threads[:kick] = dead
+$chains.clear
+strip(:kick) { }
+raise "dead loop thread: chain rebuilt" unless $chains.size == 12
+raise "thread recorded by the pass" unless $__mix_threads[:kick].equal?(Thread.current)
+
+# M7 review #2: control loops iterate a snapshot, so a Run adding a strip meanwhile can't raise
+def control(node, **opts)
+  raise ArgumentError, "control on nil node" if node.nil?
+  $controlled << [node, opts]
+  $__mix_nodes[:"new#{$controlled.size}"] = {} if $controlled.size < 3   # a Run inserts during iteration
+end
+__mix_apply_master(0.5, 0, 0, 0, 0, 0.8, 1.0)
+__mix_apply_fx_master("echo", 1, 0.3, 0.5)
 
 # M7: four fixed master fx nodes, switched live in one message
 $controlled.clear

@@ -20,7 +20,9 @@ $__mix_master ||= { volume: 1.0, low: 0.0, mid: 0.0, high: 0.0, cue: false, cue_
                     fx_type: "echo", fx_on: false, fx_mix: 0.5, fx_beats: 1.0 }
 $__mix_strips ||= {}
 $__mix_fx ||= {}
-$__mix_nodes ||= {}
+$__mix_nodes ||= {}      # strip -> its persistent chain nodes
+$__mix_fx_nodes ||= {}   # strip -> the user's fx nodes of the current pass (die each pass)
+$__mix_threads ||= {}    # strip -> its loop thread, to tell a dead loop from a live one
 $__mix_song = nil
 $__mix_names = []      # strips registered by the current Run, in order
 
@@ -77,7 +79,7 @@ end
 def __mix_apply_fx_master(type, on, mix, beats)
   return unless MIX_FX.key?(type.to_s)
   $__mix_master.merge!(fx_type: type.to_s, fx_on: on == 1, fx_mix: mix.to_f, fx_beats: beats.to_f)
-  $__mix_nodes.each_value do |n|
+  $__mix_nodes.values.each do |n|          # snapshot, see __mix_apply_master
     MIX_FX.each { |t, (key, _fx, _base)| control n[key], **__mix_master_fx_live(t, key) if n[key] }
   end
 end
@@ -127,10 +129,15 @@ def strip(name, &body)
   wrapped = proc do
     use_osc *$__mix_hub
     Thread.current[:__mix_strip] = name
-    __mix_nest(__mix_fx_specs($__mix_fx[name] || []), {}, &body)   # the user's fx: per pass, not kept
+    $__mix_threads[name] = Thread.current
+    fx_nodes = {}
+    $__mix_fx_nodes[name] = fx_nodes          # the user's fx: rebuilt each pass, controllable meanwhile
+    __mix_nest(__mix_fx_specs($__mix_fx[name] || []), fx_nodes, &body)
   end
   nodes = $__mix_nodes[name]
-  if nodes && !nodes.empty? && nodes.values.none?(&:destroyed?)
+  thread = $__mix_threads[name]
+  loop_alive = thread.nil? || thread.alive?    # a body that raised kills its loop; its nodes outlive it briefly
+  if nodes && !nodes.empty? && nodes.values.none?(&:destroyed?) && loop_alive
     live_loop name, &wrapped          # re-Run: the loop keeps its chain (Sonic Pi keeps the thread)
   else
     nodes = {}                        # first Run, or after Stop killed the chain
@@ -176,7 +183,7 @@ def __mix_apply_fx(name, chain_json)
   old = $__mix_fx[name.to_sym] || []
   $__mix_fx[name.to_sym] = chain
   return unless chain.map { |f| f["name"] } == old.map { |f| f["name"] }
-  n = $__mix_nodes[name.to_sym] || {}
+  n = $__mix_fx_nodes[name.to_sym] || {}
   __mix_fx_specs(chain).each { |key, _fx, params| control n[key], **params if n[key] && !params.empty? }
 end
 
@@ -200,7 +207,7 @@ def __mix_apply_master(*values)
     m[k] = k == :cue ? v == 1 : v
   end
   eq = __mix_master_eq_opts
-  $__mix_nodes.each_value do |n|
+  $__mix_nodes.values.each do |n|          # snapshot: a Run may add a strip while we iterate
     control n[:m_level], amp: __mix_master_amp if n[:m_level]
     control n[:cue], pre_mix: __mix_cue_amp if n[:cue]
     MIX_MASTER_EQ_NODES.times { |i| control n[:"m_eq#{i}"], **eq if n[:"m_eq#{i}"] }
