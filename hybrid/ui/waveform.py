@@ -6,12 +6,25 @@ from PySide6.QtWidgets import QWidget
 from hybrid.link_clock import QUANTUM
 
 PHRASE_BARS = 16
+LOW, MID, HIGH = QColor("#1b5e20"), QColor("#4caf50"), QColor("#b9f6ca")   # bass dark, mids green, highs pale
+
+
+def column_colour(shares):
+    """Blend the three band colours by their energy shares; highs come out paler and lighter."""
+    lo, mi, hi = shares
+    if lo + mi + hi == 0:
+        return QColor(MID)
+    r = int(LOW.red() * lo + MID.red() * mi + HIGH.red() * hi)
+    g = int(LOW.green() * lo + MID.green() * mi + HIGH.green() * hi)
+    b = int(LOW.blue() * lo + MID.blue() * mi + HIGH.blue() * hi)
+    return QColor(r, g, b, int(255 * (0.75 + 0.25 * (lo + mi))))
 
 
 class WaveformWidget(QWidget):
     def __init__(self):
         super().__init__()
         self.envelope = []
+        self.bands = None
         self.beats_per_point = 0.07      # bpm / 60 / envelope_hz
         self.bar_phase = 0.0             # beats into the current bar at the right edge
         self.bar = 0
@@ -19,8 +32,9 @@ class WaveformWidget(QWidget):
         self.setMinimumHeight(70)
         self.setMaximumHeight(90)
 
-    def set_envelope(self, values, beats_per_point: float):
+    def set_envelope(self, values, beats_per_point: float, bands=None):
         self.envelope = list(values)
+        self.bands = list(bands) if bands else None
         self.beats_per_point = max(beats_per_point, 1e-6)
         self.update()
 
@@ -39,10 +53,13 @@ class WaveformWidget(QWidget):
         n = min(len(self.envelope), w)
         env = self.envelope[-n:]
         mid = h / 2
-        g.setPen(QPen(QColor("#4caf50"), 1))
+        bands = self.bands[-n:] if self.bands and len(self.bands) >= n else None
+        g.setPen(QPen(MID, 1))
         for i, v in enumerate(env):
             x = w - n + i
             y = max(1.0, v * (h - 4) / 2)
+            if bands:
+                g.setPen(QPen(column_colour(bands[i]), 1))
             g.drawLine(x, int(mid - y), x, int(mid + y))
         # grid: beat k at the right edge is bar_phase beats into bar `bar`
         px_per_beat = 1 / self.beats_per_point

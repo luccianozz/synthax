@@ -93,3 +93,16 @@ def test_spectrum_is_in_decibels_so_quiet_music_is_visible():
     m2._start_fake(rate=48000)
     m2.process(tone(1000, 48000, 4096, amp=1.0))
     assert max(m2.read().spectrum) > max(m.read().spectrum)
+
+
+def test_envelope_bands_follow_frequency_content():
+    m = AudioMonitor(envelope_hz=30, envelope_seconds=2)
+    m._start_fake(rate=48000)
+    m.process(tone(100, 48000, 4800))            # three envelope steps of bass
+    low = m.read().bands[-1]
+    m.process(tone(8000, 48000, 4800))           # then highs
+    high = m.read().bands[-1]
+    assert len(m.read().bands) == len(m.read().envelope) and len(low) == 3
+    assert low[0] > low[1] and low[0] > low[2]   # (low, mid, high) shares
+    assert high[2] > high[0] and high[2] > high[1]
+    assert abs(sum(high) - 1) < 1e-6

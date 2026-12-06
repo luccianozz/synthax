@@ -131,6 +131,6 @@ def test_window_loopback_note_and_frames(qapp):
     hub, w, _ = make(qapp)
     hub.tick()
     assert "no loopback" in w.top.loopback.text()
-    frame = AudioFrame(rms=(0.2, 0.3), peak=0.4, clip=False, spectrum=[0.1] * 32, envelope=[0.0, 0.5], rate=48000, dropped=0)
+    frame = AudioFrame(rms=(0.2, 0.3), peak=0.4, clip=False, spectrum=[0.1] * 32, envelope=[0.0, 0.5], bands=[(0, 0, 0), (0.5, 0.3, 0.2)], rate=48000, dropped=0)
     hub.audio_frame.emit(frame)
     assert w.waveform.envelope[-1] == 0.5 and w.master.eq.spectrum is not None

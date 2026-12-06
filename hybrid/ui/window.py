@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
         if frame:
             snap = getattr(self, "_snap", None)
             bpm = snap.bpm if snap else 120.0
-            self.waveform.set_envelope(frame.envelope, beats_per_point=bpm / 60 / 30)
+            self.waveform.set_envelope(frame.envelope, beats_per_point=bpm / 60 / 30, bands=frame.bands)
             self.master.eq.set_spectrum(frame.spectrum)
         else:
             self.waveform.set_envelope([], beats_per_point=0.07)

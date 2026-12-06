@@ -215,3 +215,15 @@ def test_deck1_panel_has_a_real_level_meter(qapp):
     p = Deck1Panel()
     p.set_level(0.5)
     assert p.level.level == 0.5
+
+
+def test_waveform_widget_takes_band_colours(qapp):
+    from hybrid.ui.waveform import WaveformWidget, column_colour
+    w = WaveformWidget()
+    w.set_envelope([0.2, 0.4], beats_per_point=0.07, bands=[(1, 0, 0), (0, 0, 1)])
+    w.resize(200, 70)
+    w.repaint()
+    dark, pale = column_colour((1, 0, 0)), column_colour((0, 0, 1))
+    assert dark.lightness() < pale.lightness()
+    w.set_envelope([0.2], beats_per_point=0.07)   # bands optional
+    w.repaint()

@@ -448,7 +448,7 @@ def test_scene_cancels_pad_pending_on_the_same_beat(hub_with_link):   # review #
 
 def _frame(rms=(0.3, 0.4), peak=0.5, clip=False):
     from hybrid.audio_monitor import AudioFrame
-    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], rate=48000, dropped=0)
+    return AudioFrame(rms=rms, peak=peak, clip=clip, spectrum=[0.0] * 32, envelope=[0.1], bands=[(0.3, 0.4, 0.3)], rate=48000, dropped=0)
 
 
 def test_real_levels_when_audio_alive(hub):

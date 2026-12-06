@@ -30,6 +30,7 @@ class AudioFrame:
     clip: bool
     spectrum: list        # BANDS values 0..1, smoothed
     envelope: list        # peak per envelope step, oldest first
+    bands: list           # per envelope step: (low, mid, high) energy shares, sum 1 (0,0,0 for silence)
     rate: int
     dropped: int
 
@@ -45,6 +46,8 @@ class AudioMonitor:
         self._lock = threading.Lock()
         self._ring = None            # (FFT_N, 2) newest audio
         self._env = None             # envelope ring (oldest first after read)
+        self._env_bands = None       # (envelope_len, 3) band shares per step
+        self._step_buf = []          # samples of the envelope step in progress (for its band split)
         self._env_acc = 0.0          # peak accumulated for the envelope step in progress
         self._env_samples = 0
         self._spectrum = np.zeros(BANDS)
@@ -86,6 +89,8 @@ class AudioMonitor:
         self.rate = rate
         self._ring = np.zeros((FFT_N, 2), dtype="float32")
         self._env = np.zeros(self.envelope_len, dtype="float32")
+        self._env_bands = np.zeros((self.envelope_len, 3), dtype="float32")
+        self._step_buf = []
         self._env_acc, self._env_samples, self._dropped, self._peak = 0.0, 0, 0, 0.0
         self._spectrum = np.zeros(BANDS)
         self._edges = band_edges(rate)
@@ -127,12 +132,27 @@ class AudioMonitor:
                 take = max(take, 1)
                 chunk = block[pos:pos + take]
                 self._env_acc = max(self._env_acc, float(np.max(np.abs(chunk))))
+                self._step_buf.append(chunk.mean(axis=1))
                 self._env_samples += take
                 pos += take
                 if self._env_samples >= step:
                     self._env = np.roll(self._env, -1)
                     self._env[-1] = self._env_acc
-                    self._env_acc, self._env_samples = 0.0, 0
+                    self._env_bands = np.roll(self._env_bands, -1, axis=0)
+                    self._env_bands[-1] = self._band_shares(np.concatenate(self._step_buf))
+                    self._env_acc, self._env_samples, self._step_buf = 0.0, 0, []
+
+    def _band_shares(self, mono):
+        """Energy shares of lows (<200 Hz), mids, highs (>4 kHz) in one envelope step."""
+        if len(mono) < 16 or not np.any(mono):
+            return (0.0, 0.0, 0.0)
+        mag = np.abs(np.fft.rfft(mono)) ** 2
+        freqs = np.fft.rfftfreq(len(mono), 1 / self.rate)
+        low = float(mag[freqs < 200].sum())
+        high = float(mag[freqs >= 4000].sum())
+        mid = float(mag[(freqs >= 200) & (freqs < 4000)].sum())
+        total = low + mid + high
+        return (low / total, mid / total, high / total) if total > 0 else (0.0, 0.0, 0.0)
 
     def read(self):
         if not self.alive or self._ring is None:
@@ -140,6 +160,7 @@ class AudioMonitor:
         with self._lock:
             ring = self._ring.copy()
             env = self._env.copy()
+            env_bands = self._env_bands.copy()
             peak, dropped = self._peak, self._dropped
         win = max(1, int(self.rate * RMS_SECONDS))
         tail = ring[-win:]
@@ -157,4 +178,4 @@ class AudioMonitor:
         self._spectrum = np.maximum(bands, self._spectrum * SPECTRUM_RELEASE)
         self._spectrum[self._spectrum < 1e-4] = 0.0
         return AudioFrame(rms=rms, peak=peak, clip=peak >= CLIP_PEAK, spectrum=self._spectrum.tolist(),
-                          envelope=env.tolist(), rate=self.rate, dropped=dropped)
+                          envelope=env.tolist(), bands=[tuple(b) for b in env_bands.tolist()], rate=self.rate, dropped=dropped)
