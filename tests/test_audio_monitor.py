@@ -1,0 +1,84 @@
+import math
+
+import numpy as np
+
+from hybrid.audio_monitor import AudioMonitor, band_edges
+
+
+def tone(freq, rate, n, amp=1.0):
+    t = np.arange(n) / rate
+    return np.stack([amp * np.sin(2 * np.pi * freq * t)] * 2, axis=1).astype("float32")
+
+
+def test_band_edges_follow_rate():                      # Review Focus 5
+    e44, e48 = band_edges(44100), band_edges(48000)
+    assert e44[0] == 20 and e44[-1] == 20000 and e48[-1] == 20000 and len(e44) == 33
+    assert band_edges(22050)[-1] == 11025                 # never above Nyquist
+
+
+def test_process_levels_and_clip():
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 4800, amp=0.5))
+    f = m.read()
+    assert abs(f.rms[0] - 0.5 / math.sqrt(2)) < 0.02 and f.peak < 0.6 and not f.clip
+    assert f.rate == 48000
+    m.process(np.full((1024, 2), 0.995, dtype="float32"))
+    assert m.read().clip
+
+
+def test_silence_is_safe():                             # Review Focus 4
+    m = AudioMonitor()
+    m._start_fake(rate=44100)
+    m.process(np.zeros((2048, 2), dtype="float32"))
+    f = m.read()
+    assert f.rms == (0.0, 0.0) and all(v == 0 for v in f.spectrum) and f.envelope[-1] == 0
+
+
+def test_spectrum_peaks_in_the_right_band():
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 4096))
+    bands = m.read().spectrum
+    edges = band_edges(48000)
+    i = max(range(32), key=lambda k: bands[k])
+    assert edges[i] <= 1000 <= edges[i + 1]
+    assert max(bands) <= 1.0
+
+
+def test_spectrum_releases_slowly():
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(tone(1000, 48000, 4096))
+    loud = max(m.read().spectrum)
+    m.process(np.zeros((4096, 2), dtype="float32"))
+    after = max(m.read().spectrum)
+    assert 0 < after < loud                                # decays instead of vanishing
+
+
+def test_overrun_status_counts_and_never_raises():     # Review Focus 3
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(np.zeros((1024, 2), dtype="float32"), status="input overflow")
+    assert m.read().dropped == 1
+
+
+def test_open_without_device_returns_false(monkeypatch):   # Review Focus 1
+    monkeypatch.setattr("sounddevice.query_devices", lambda: [])
+    m = AudioMonitor()
+    assert m.open() is False and m.alive is False and m.read() is None
+
+
+def test_envelope_length_is_time_based():
+    m = AudioMonitor(envelope_hz=30, envelope_seconds=2)
+    m._start_fake(rate=48000)
+    for _ in range(100):
+        m.process(np.zeros((1600, 2), dtype="float32"))    # 100 × 33 ms
+    assert len(m.read().envelope) == 60
+
+
+def test_mono_input_is_accepted():
+    m = AudioMonitor()
+    m._start_fake(rate=48000)
+    m.process(np.full((3000, 1), 0.2, dtype="float32"))   # longer than the 50 ms RMS window
+    assert m.read().rms[0] > 0.19 and m.read().rms[1] > 0.19
