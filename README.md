@@ -47,3 +47,47 @@ Pass: the Sonic Pi kick stays on the track's kick and follows tempo changes. If 
 | 3. Link sync | Pass | 10 min at 126 BPM. Kick stayed on the track's kick, tick on beat 1. Tempo changes followed both ways. Worked without `link_sync` (it blocks with Rekordbox). |
 
 All three pass: hybrid mode is built in M5. Any failure: studio mode stays the way to play.
+
+### Spike (hybrid mode build, 2026-12-05)
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| MIDI capture | Pass | Deck 2 CUE: ch 2 note 84. Deck 2 pads (HOT CUE): ch 10 notes 0-7. Deck 1: ch 1, CC 19 fader, CC 7/11/15 EQ. Log: `spike/midi_capture.csv` |
+| Headphone sharing | Pass | Sonic Pi on outs 3-4 and Rekordbox cue both in headphones, no clicks. |
+| Strip mechanics | Pass, with fixes | Live EQ control works. Sonic Pi handles about one OSC message per loop pass, so the hub sends at most 20 updates/s per control. Send to `127.0.0.1`, not `localhost` (it resolves to IPv6). |
+| Link and hit timing | Pass | Hits arrive 0.13 beat early, steady: `HIT_OFFSET_BEATS` in `hybrid/hub.py`. |
+
+## Hybrid mode: how to run
+
+1. **Rekordbox**: Performance mode, LINK on (global section). Keep **deck 2 empty and paused**: its pads and fader also drive the Sonic Pi mixer, and a track on deck 2 plays when you press a pad.
+2. **Sonic Pi 5**: the strip library loads at start from `~/.sonic-pi/config/init.rb`. After a restart, switch on **Link** in Sonic Pi's toolbar (it shows 60 BPM when off). Audio device and 4 outputs are set in `~/.sonic-pi/config/v5-audio-settings.toml`.
+3. **Mixer**: `python3 -m hybrid`.
+4. Run a song buffer, e.g. `sonicpi/demo_deep_minimal.rb`.
+
+Write songs with `song` and `strip`:
+
+```ruby
+song :my_track            # settings saved in mixes/my_track.mix.json
+
+strip :kick do            # like live_loop; the mixer controls its EQ, effects, volume
+  use_bpm :link
+  sample :bd_haus
+  sleep 1
+end
+```
+
+| Control | Does |
+| --- | --- |
+| Deck 2 fader | Sonic Pi master volume (speakers) |
+| Deck 2 EQ HI/MID/LOW | Sonic Pi master EQ (LOW fully left = bass kill) |
+| Deck 2 headphone CUE | Sonic Pi in headphones (pre-fader) |
+| Deck 2 pads 1-8, HOT CUE mode | Strips 1-8 on/off |
+| Window | Per-strip EQ curve, effects, volume, on/off; phrase start; deck 1 levels |
+
+Things to know:
+
+- **CUE light vs sound**: the light belongs to Rekordbox, the mixer keeps its own CUE state. Pressing CUE while the mixer isn't running puts them out of step: click CUE in the mixer window once to realign.
+- **Don't `define :mix`, `:song` or `:strip`** in your own buffers: a Sonic Pi `define` replaces the library function for every buffer until Sonic Pi restarts.
+- Strips remember on/off and settings across Run. A strip muted with a pad stays silent after Run until you press its pad again.
+- Meters and the clip warning are estimates from what Sonic Pi plays; Rekordbox's level isn't included.
+- After editing `sonicpi/strip.rb`, restart Sonic Pi (or `run_file` it once from an empty buffer, then Run your song).
