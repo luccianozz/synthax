@@ -64,8 +64,16 @@ puts "review fixes ok"
 # M6 Task 8: hello -> re-register everything the current Run started
 $sent = []
 def osc_send(host, port, path, *args) = $sent << [path, *args]
-$__mix_live_loops = []
-def live_loop(name, &blk) = $__mix_live_loops << name
+$chains = []; $loops = []
+FakeNode = Struct.new(:key) { def destroyed? = !!@dead; def kill! = @dead = true }
+def with_fx(fx, opts = {}, &blk) = ($chains << [fx, opts]; blk.call(FakeNode.new(fx)))   # Sonic Pi takes opts positionally
+def live_loop(name, &blk)   # control loops (__mix_*) are neither run nor counted here
+  return if name.to_s.start_with?("__mix")
+  $loops << name
+  blk.call
+end
+def use_osc(*_) = nil
+$__mix_nodes.clear          # earlier sections used symbols as stand-in nodes
 song(:s)
 strip(:kick) {}
 strip(:hat) {}
@@ -86,19 +94,41 @@ $__mix_nodes[:kick] = { m_level: :ml }
 __mix_apply_master(0.5, 0, 0, 0, 0, 0.8, 0.5)
 raise "master level = volume * xf: #{$controlled.inspect}" unless $controlled.include?([:ml, { amp: 0.25 }])
 
-# M6 Task 6: master fx node exists only while FX is on (per-pass chain cost); live-controlled when present
+# M7: chain built once per Run; re-Run only redefines the body; Stop rebuilds
+$__mix_nodes.clear; $chains.clear; $loops.clear; $__mix_fx.clear
+strip(:kick) { }
+expected = [:level, :sound_out_stereo, :eq, :eq, :eq, :eq, :echo, :lpf, :hpf, :reverb, :level, :eq]
+raise "chain once: #{$chains.map(&:first).inspect}" unless $chains.map(&:first) == expected
+n1 = $__mix_nodes[:kick]
+strip(:kick) { }                              # re-Run with the loop alive
+raise "re-Run must not build a second chain (#{$chains.size})" unless $chains.size == 12 && $__mix_nodes[:kick].equal?(n1)
+raise "re-Run still redefines the loop" unless $loops == [:kick, :kick]
+n1.each_value(&:kill!)                        # Stop
+strip(:kick) { }
+raise "after Stop a fresh chain is built" unless $chains.size == 24 && !$__mix_nodes[:kick].equal?(n1)
+
+# M7: user fx chain is per pass, inside the loop body, not kept in the strip's nodes
+$__mix_fx[:kick] = [{ "name" => "lpf", "params" => { "cutoff" => 70 } }]
+$chains.clear
+strip(:kick) { }
+raise "user fx per pass: #{$chains.map(&:first).inspect}" unless $chains.map(&:first) == [:lpf]
+raise "user fx not kept as strip nodes" if $__mix_nodes[:kick].key?(:fx0)
+$__mix_fx[:kick] = []
+
+# M7: four fixed master fx nodes, switched live in one message
 $controlled.clear
-$__mix_master.merge!(fx_on: false, fx_type: "echo")
-raise "fx off: no nodes" unless __mix_master_fx_opts.empty?
-$__mix_master.merge!(fx_on: true, fx_mix: 0.3, fx_beats: 0.5)
-raise "fx on: one node" unless __mix_master_fx_opts == [[:m_fx, :echo, { decay: 4, mix: 0.3, phase: 0.5 }]]
-$__mix_nodes[:kick] = { m_fx: :echo }
-$__mix_fx_running[:kick] = "echo"
-__mix_apply_fx_master("echo", 1, 0.4, 1.0)
-raise "same type: live control: #{$controlled.inspect}" unless $controlled == [[:echo, { mix: 0.4, phase: 1.0 }]]
-$controlled.clear
+$__mix_master.merge!(fx_type: "echo", fx_on: true, fx_mix: 0.3, fx_beats: 0.5)
 __mix_apply_fx_master("lpf", 1, 0.4, 1.0)
-raise "type change: dry the old node, rebuild next pass: #{$controlled.inspect}" unless $controlled == [[:echo, { mix: 0 }]]
+k = $__mix_nodes[:kick]
+raise "switch: old dry, new wet: #{$controlled.inspect}" unless $controlled.include?([k[:m_echo], { mix: 0, phase: 1.0 }]) && $controlled.include?([k[:m_lpf], { mix: 0.4 }])
+$controlled.clear
+__mix_apply_fx_master("lpf", 0, 0.4, 1.0)
+raise "fx off: all dry" unless $controlled.include?([k[:m_lpf], { mix: 0 }])
 __mix_apply_fx_master("bogus", 1, 0.3, 0.5)
 raise "bad type ignored" unless $__mix_master[:fx_type] == "lpf"
-puts "m6 master ok"
+raise "fx_running registry gone" if global_variables.include?(:$__mix_fx_running)
+
+# M7: messages for a strip with no chain yet never raise
+__mix_apply_strip("ghost2", 1, 0.5, 100, 0, 1000, 0, 8000, 0)
+__mix_apply_fx_master("echo", 1, 0.3, 0.5)
+puts "m7 ok"

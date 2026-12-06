@@ -57,36 +57,28 @@ def __mix_master_amp
   $__mix_master[:volume].to_f * ($__mix_master[:xf] || 1.0).to_f
 end
 
-# Master beat FX. One node, only while FX is on: a 1-beat loop cannot afford
-# four extra effects per pass (the kick died of "too far behind time" with them).
-# Wet amount and echo length are live; switching type or turning it on/off lands
-# at each strip's next pass (M7's persistent chain removes that wait).
-MIX_FX = { "echo" => [:echo, { decay: 4 }], "lpf" => [:lpf, { cutoff: 70 }],
-           "hpf" => [:hpf, { cutoff: 90 }], "reverb" => [:reverb, { room: 0.8 }] }
-$__mix_fx_running ||= {}   # strip -> fx type its current pass was built with
+# Master beat FX: all four nodes live in every strip's chain (built once, M7);
+# the selected one gets the wet amount, the others 0, so switching type is a
+# live control with no wait.
+MIX_FX = { "echo" => [:m_echo, :echo, { decay: 4 }], "lpf" => [:m_lpf, :lpf, { cutoff: 70 }],
+           "hpf" => [:m_hpf, :hpf, { cutoff: 90 }], "reverb" => [:m_reverb, :reverb, { room: 0.8 }] }
+
+def __mix_master_fx_live(type, key)
+  m = $__mix_master
+  live = { mix: (m[:fx_on] && m[:fx_type] == type) ? m[:fx_mix].to_f : 0 }
+  live[:phase] = m[:fx_beats].to_f if key == :m_echo
+  live
+end
 
 def __mix_master_fx_opts
-  m = $__mix_master
-  return [] unless m[:fx_on] && MIX_FX.key?(m[:fx_type])
-  fx, base = MIX_FX[m[:fx_type]]
-  opts = base.merge(mix: m[:fx_mix].to_f)
-  opts[:phase] = m[:fx_beats].to_f if fx == :echo
-  [[:m_fx, fx, opts]]
+  MIX_FX.map { |type, (key, fx, base)| [key, fx, base.merge(__mix_master_fx_live(type, key))] }
 end
 
 def __mix_apply_fx_master(type, on, mix, beats)
   return unless MIX_FX.key?(type.to_s)
-  m = $__mix_master
-  m.merge!(fx_type: type.to_s, fx_on: on == 1, fx_mix: mix.to_f, fx_beats: beats.to_f)
-  $__mix_nodes.each do |name, n|
-    next unless n[:m_fx]
-    if $__mix_fx_running[name] == m[:fx_type] && m[:fx_on]
-      live = { mix: m[:fx_mix].to_f }
-      live[:phase] = m[:fx_beats].to_f if MIX_FX[m[:fx_type]][0] == :echo
-      control n[:m_fx], **live
-    else
-      control n[:m_fx], mix: 0        # old type or FX off: dry until the next pass rebuilds
-    end
+  $__mix_master.merge!(fx_type: type.to_s, fx_on: on == 1, fx_mix: mix.to_f, fx_beats: beats.to_f)
+  $__mix_nodes.each_value do |n|
+    MIX_FX.each { |t, (key, _fx, _base)| control n[key], **__mix_master_fx_live(t, key) if n[key] }
   end
 end
 
@@ -132,24 +124,32 @@ def strip(name, &body)
   $__mix_names << name.to_s unless $__mix_names.include?(name.to_s)
   $__mix_order += 1
   __mix_listen
-  live_loop name do
+  wrapped = proc do
     use_osc *$__mix_hub
     Thread.current[:__mix_strip] = name
-    st = $__mix_strips[name] || __mix_strip_defaults
-    m = $__mix_master
-    specs = [[:m_level, :level, { amp: __mix_master_amp }],
-             [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
-    MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
-    fx_specs = __mix_master_fx_opts
-    $__mix_fx_running[name] = fx_specs.empty? ? nil : m[:fx_type]
-    specs.concat(fx_specs)
-    specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
-    specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
-    specs.concat(__mix_fx_specs($__mix_fx[name] || []))
-    nodes = {}
-    $__mix_nodes[name] = nodes
-    __mix_nest(specs, nodes, &body)
+    __mix_nest(__mix_fx_specs($__mix_fx[name] || []), {}, &body)   # the user's fx: per pass, not kept
   end
+  nodes = $__mix_nodes[name]
+  if nodes && !nodes.empty? && nodes.values.none?(&:destroyed?)
+    live_loop name, &wrapped          # re-Run: the loop keeps its chain (Sonic Pi keeps the thread)
+  else
+    nodes = {}                        # first Run, or after Stop killed the chain
+    $__mix_nodes[name] = nodes
+    __mix_nest(__mix_base_specs(name), nodes) { live_loop name, &wrapped }
+  end
+end
+
+# The mixer chain around a strip's loop, outermost first. Built once per Run
+# (with_fx keeps its node alive for as long as the loop inside it runs), so
+# mute, fader and EQ act on tails and a loop pass builds no mixer nodes.
+def __mix_base_specs(name)
+  st = $__mix_strips[name] || __mix_strip_defaults
+  specs = [[:m_level, :level, { amp: __mix_master_amp }],
+           [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
+  MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
+  specs.concat(__mix_master_fx_opts)
+  specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
+  specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
 end
 
 # The strip's effect chain as with_fx specs. An entry Sonic Pi can't run (unknown
