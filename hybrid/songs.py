@@ -6,7 +6,7 @@ from pathlib import Path
 REPO_SONGS = Path(__file__).resolve().parents[1] / "sonicpi"
 SONIC_PI_STORE = Path.home() / ".sonic-pi" / "store" / "default"
 CONFIG = Path("hybrid.toml")      # optional: songs_dirs = ["~/DJMusic/sonicpi"]
-SONG_RE = re.compile(r"^\s*(song|strip|live_loop)\s", re.M)   # a file that plays something; the library has none
+SONG_RE = re.compile(r"^\s*(song|strip|live_loop)\s+:(?!__)\w", re.M)   # names a loop/song; the library's own loops are :__mix_*
 WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
 

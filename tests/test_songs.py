@@ -16,7 +16,7 @@ def test_list_songs_labels_and_skips_empty(tmp_path):
 
 
 def test_list_songs_skips_files_without_a_song(tmp_path):
-    (tmp_path / "strip.rb").write_text("# library\ndef strip(name, &body)\nend\n")
+    (tmp_path / "strip.rb").write_text("# library\n#   strip :kick do\ndef strip(name, &body)\n  live_loop name, &wrapped\nend\nlive_loop :__mix_in_strip do\nend\n")
     (tmp_path / "jam.rb").write_text("live_loop :a do\n sleep 1\nend\n")
     (tmp_path / "set.rb").write_text("song :x\nstrip :k do\nend\n")
     assert [l for l, _ in list_songs([tmp_path])] == ["jam", "set"]
