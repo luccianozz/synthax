@@ -92,20 +92,137 @@ end
 def __mix_nest(specs, nodes, &body)
   return body.call if specs.empty?
   key, fx, opts = specs.first
+  Thread.current[:__mix_internal] = true       # the inspector reports only the code's own with_fx
   with_fx fx, opts do |node|
     nodes[key] = node
     __mix_nest(specs.drop(1), nodes, &body)
   end
 end
 
-# Report every sound a strip makes, for the step pattern and the level estimate.
+# ---- Inspector (M10): what the code plays, live, without changing the code ----------
+require "json"
+$__mix_sets ||= {}           # every `set` the songs make: replayed to the hub on hello
+$__mix_node_ids ||= {}       # node.id -> [strip, kind, name], so `control` can be attributed
+$__mix_last_sent ||= {}      # rate limit per (strip, kind, name)
+MIX_REPORT_SECONDS = 0.25
+
+def __mix_now = Time.now.to_f
+
+def __mix_enc(v)
+  case v
+  when Numeric, true, false, nil then v
+  when Symbol then ":#{v}"
+  when String then v
+  else
+    if v.respond_to?(:to_a) && !v.is_a?(Hash) && (a = v.to_a).size <= 8
+      a.map { |x| __mix_enc(x) }
+    else
+      v.to_s
+    end
+  end
+rescue StandardError
+  v.to_s
+end
+
+def __mix_enc_opts(opts)
+  JSON.generate((opts || {}).to_h.map { |k, v| [k.to_s, __mix_enc(v)] }.to_h)
+end
+
+def __mix_enc_json(v) = JSON.generate(__mix_enc(v))
+
+def __mix_parse(json)
+  v = JSON.parse(json)
+  v.is_a?(String) && v.start_with?(":") ? v[1..].to_sym : v
+rescue StandardError
+  nil
+end
+
+# Send `args` on `addr` for `key` only when the payload changed and the key was
+# quiet for MIX_REPORT_SECONDS (a 16th-note loop would otherwise flood OSC).
+def __mix_report(key, addr, *args)
+  last, t = $__mix_last_sent[key]
+  return if last == args
+  return if t && __mix_now - t < MIX_REPORT_SECONDS
+  $__mix_last_sent[key] = [args, __mix_now]
+  osc addr, *args
+end
+
+def __mix_strip_name = (Thread.current[:__mix_strip] || "").to_s
+
+# Hooks on the runtime: every hook runs the original call whatever happens.
 module MixHits
   %i[sample synth play].each do |m|
     define_method(m) do |*args, **opts, &blk|
-      name = Thread.current[:__mix_strip]
-      osc "/hub/hit", name.to_s, (opts[:amp] || 1).to_f if name
-      super(*args, **opts, &blk)
+      strip = __mix_strip_name
+      begin
+        osc "/hub/hit", strip, (opts[:amp] || 1).to_f unless strip.empty?
+        name = m == :play ? args.first.to_s : args.first.to_s
+        __mix_report([strip, m.to_s, name], "/hub/call", strip, m.to_s, name, __mix_enc_opts(opts))
+      rescue StandardError
+        nil
+      end
+      node = super(*args, **opts, &blk)
+      begin
+        $__mix_node_ids[node.id] = [strip, m.to_s, name] if node.respond_to?(:id)
+      rescue StandardError
+        nil
+      end
+      node
     end
+  end
+
+  def with_fx(fx, *args, &blk)
+    internal = Thread.current[:__mix_internal]
+    strip = __mix_strip_name
+    super(fx, *args) do |node|
+      Thread.current[:__mix_internal] = false
+      begin
+        unless internal
+          opts = args.first.is_a?(Hash) ? args.first : {}
+          __mix_report([strip, "fx", fx.to_s], "/hub/fxcode", strip, fx.to_s, __mix_enc_opts(opts))
+          $__mix_node_ids[node.id] = [strip, "fx", fx.to_s] if node.respond_to?(:id)
+        end
+      rescue StandardError
+        nil
+      end
+      blk ? blk.call(node) : nil
+    end
+  end
+
+  def control(*args, **opts)
+    begin
+      node = args.first
+      who = node.respond_to?(:id) ? $__mix_node_ids[node.id] : nil
+      if who && !opts.empty?
+        strip, kind, name = who
+        __mix_report([strip, kind, name, "ctl"], "/hub/ctl", strip, kind, name, __mix_enc_opts(opts))
+      end
+    rescue StandardError
+      nil
+    end
+    super(*args, **opts)
+  end
+
+  def set(k, v)
+    r = super(k, v)
+    begin
+      $__mix_sets[k] = v
+      osc_send *$__mix_hub, "/hub/set", k.to_s, __mix_enc_json(v)
+    rescue StandardError
+      nil
+    end
+    r
+  end
+
+  def tick(*args, **opts)
+    r = super(*args, **opts)
+    begin
+      key = args.first.is_a?(Symbol) ? args.first : :default
+      osc "/hub/tick", __mix_strip_name, key.to_s, r if r.is_a?(Integer)
+    rescue StandardError
+      nil
+    end
+    r
   end
 end
 singleton_class.prepend(MixHits) unless singleton_class.include?(MixHits)
@@ -228,6 +345,7 @@ def __mix_hello
   osc_send *$__mix_hub, "/hub/song", $__mix_song if $__mix_song
   $__mix_names.each_with_index { |n, i| osc_send *$__mix_hub, "/hub/register", n, i }
   m = $__mix_master
+  $__mix_sets.each { |k, v| osc_send *$__mix_hub, "/hub/set", k.to_s, __mix_enc_json(v) }
   osc_send *$__mix_hub, "/hub/master_is", m[:volume].to_f, m[:low].to_f, m[:mid].to_f, m[:high].to_f,
            (m[:cue] ? 1 : 0), m[:cue_level].to_f, (m[:xf] || 1.0).to_f,
            (m[:fx_type] || "echo").to_s, (m[:fx_on] ? 1 : 0), (m[:fx_mix] || 0.5).to_f, (m[:fx_beats] || 1.0).to_f
@@ -257,6 +375,15 @@ def __mix_listen
     use_real_time
     args = sync "/osc*/mix/fx_master"
     __mix_guard("/mix/fx_master") { __mix_apply_fx_master(*args) }
+  end
+
+  live_loop :__mix_in_set do
+    use_real_time
+    key, json = sync "/osc*/mix/set"
+    __mix_guard("/mix/set") do
+      v = __mix_parse(json)
+      set key.to_s.to_sym, v unless v.nil?
+    end
   end
 
   live_loop :__mix_in_fx do

@@ -154,3 +154,72 @@ raise "fx_running registry gone" if global_variables.include?(:$__mix_fx_running
 __mix_apply_strip("ghost2", 1, 0.5, 100, 0, 1000, 0, 8000, 0)
 __mix_apply_fx_master("echo", 1, 0.3, 0.5)
 puts "m7 ok"
+
+# ===== M10: inspector hooks =====
+require "json"
+class FakeNode; def id = object_id; end   # the Struct version has no id
+$now = 0.0
+def __mix_now = $now                        # the library's clock, replaced for the checks
+def osc(path, *args) = $sent << [path, *args]
+$ticks = Hash.new(0)
+def tick(*args) = ($ticks[args.first || :default] += 1)
+$set_store = {}
+def set(k, v) = $set_store[k] = v
+def synth(name, *args) = FakeNode.new(name)
+def sample(name, *args) = FakeNode.new(name)
+def play(n, *args) = FakeNode.new(n)
+
+# encoding
+h = JSON.parse(__mix_enc_opts({ note: :d1, amp: 1.8, ring: [1, 2], pan: nil, big: (1..20).to_a, blk: -> {} }))
+raise "enc #{h}" unless h["note"] == ":d1" && h["amp"] == 1.8 && h["ring"] == [1, 2] && h["pan"].nil? && h["big"].is_a?(String) && h["blk"].is_a?(String)
+
+# call hook: reports once per change, rate-limited, registers the node
+$sent.clear; $now = 0.0
+Thread.current[:__mix_strip] = :kick
+calls = -> { $sent.select { |m| m[0] == "/hub/call" } }
+n1 = synth(:sine, note: 37, amp: 1.8)
+raise "call reported: #{calls.call.last.inspect}" unless calls.call.last[0..3] == ["/hub/call", "kick", "synth", "sine"]
+synth(:sine, note: 37, amp: 1.8)
+raise "unchanged: not resent" unless calls.call.size == 1
+synth(:sine, note: 38, amp: 1.8)
+raise "changed but < 0.25 s: held" unless calls.call.size == 1
+$now = 0.3
+synth(:sine, note: 38, amp: 1.8)
+raise "changed after 0.25 s: sent" unless calls.call.size == 2 && JSON.parse(calls.call.last[4])["note"] == 38
+
+# control overlays on the registered node; unknown nodes ignored
+$now = 1.0
+control(n1, note: 25)
+raise "ctl: #{$sent.last.inspect}" unless $sent.last[0..3] == ["/hub/ctl", "kick", "synth", "sine"] && JSON.parse($sent.last[4]) == { "note" => 25 }
+before = $sent.size
+control(FakeNode.new(:x), amp: 0)
+raise "unknown node ignored" unless $sent.size == before
+
+# code fx reported; the mixer's own chain never
+$sent.clear; $now = 2.0
+with_fx(:hpf, cutoff: 105) { }
+raise "fxcode: #{$sent.last.inspect}" unless $sent.last[0..2] == ["/hub/fxcode", "kick", "hpf"] && JSON.parse($sent.last[3]) == { "cutoff" => 105 }
+$sent.clear; $__mix_nodes.clear
+strip(:kick) { }
+raise "mixer fx never reported: #{$sent.select { |m| m[0] == '/hub/fxcode' }.inspect}" if $sent.any? { |m| m[0] == "/hub/fxcode" }
+
+# set and tick
+$sent.clear
+set(:kill_x, 1)
+raise "set: #{$sent.last.inspect}" unless $sent.last == ["/hub/set", "kill_x", "1"] && $__mix_sets[:kill_x] == 1 && $set_store[:kill_x] == 1
+tick(:bar)
+raise "tick: #{$sent.last.inspect}" unless $sent.last[0..2] == ["/hub/tick", "kick", "bar"] && $sent.last[3] == 1
+Thread.current[:__mix_strip] = nil
+$now = 5.0
+synth(:beep, amp: 1)
+raise "no strip -> empty strip name: #{$sent.last.inspect}" unless $sent.last[0..1] == ["/hub/call", ""]
+
+# /mix/set parsing
+raise "parse" unless __mix_parse("1") == 1 && __mix_parse('":d1"') == :d1 && __mix_parse('"x"') == "x" && __mix_parse("true") == true
+raise "bad json ignored" unless __mix_parse("{nope").nil?
+
+# hello replays sets
+$sent.clear
+__mix_hello
+raise "hello replays set" unless $sent.any? { |m| m[0] == "/hub/set" && m[1] == "kill_x" }
+puts "m10 hooks ok"
