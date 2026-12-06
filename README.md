@@ -57,7 +57,7 @@ All three pass: hybrid mode is built in M5. Any failure: studio mode stays the w
 | Strip mechanics | Pass, with fixes | Live EQ control works. Sonic Pi handles about one OSC message per loop pass, so the hub sends at most 20 updates/s per control. Send to `127.0.0.1`, not `localhost` (it resolves to IPv6). |
 | Link and hit timing | Pass | Hits arrive 0.13 beat early, steady: `HIT_OFFSET_BEATS` in `hybrid/hub.py`. |
 | M6 MIDI capture (2026-12-06) | Pass | Tempo slider ch 2 CC 0/32 (bottom = 127 = faster). SHIFT ch 2 n63. Crossfader ch 7 CC 31/63 (left = 0). BEAT FX on ch 5: CH SELECT n16 = 1, n17 = 2, n20 = MASTER; FX ON n99; level CC 2/34; BEAT ◀ n74, ▶ n75. LOOP IN/OUT/4BEAT ch 2 n77/n16/n17. Log: `spike/midi_m6.csv` |
-| M6 LEDs | Pass with caveat | Deck 2 CUE: ch 2 n84 vel 127. Deck 2 pads: ch 10 notes 0-7 vel 127 (also answer on ch 16). Rekordbox overrides LEDs it manages within a fraction of a second; the hub re-asserts them. |
+| M6 LEDs | Pass | Deck 2 CUE: ch 2 n84 vel 127. Deck 2 pads: ch 10 notes 0-7 vel 127 (deck 1 pads: ch 8). SHIFT+pad sends ch 11. With Rekordbox running the hub's 2 s refresh keeps them right; Rekordbox darkens them only while SHIFT is held. Without any host the DDJ-400 starts a demo light show after a while, which confuses LED tests. |
 
 ## Hybrid mode: how to run
 
@@ -83,12 +83,18 @@ end
 | Deck 2 fader | Sonic Pi master volume (speakers) |
 | Deck 2 EQ HI/MID/LOW | Sonic Pi master EQ (LOW fully left = bass kill) |
 | Deck 2 headphone CUE | Sonic Pi in headphones (pre-fader) |
-| Deck 2 pads 1-8, HOT CUE mode | Strips 1-8 on/off |
+| Deck 2 pads 1-8, HOT CUE mode | Strips 1-8 on/off, landing on the next beat (SHIFT + pad: next bar); the ON button blinks until it lands; pad lights show the state |
+| Deck 2 tempo slider | Link session tempo, ±8 % around the centre (Rekordbox's deck follows too, since LINK is on). **Centre tempo** in the window re-centres |
+| Crossfader | Sonic Pi on the deck 2 side, constant-power curve |
+| BEAT FX (CH SELECT on **2**): FX ON, level knob, BEAT ◀ ▶ | Echo / low-pass / high-pass / reverb on Sonic Pi (type chosen in the window). On 1 or MASTER the hub ignores the section and Rekordbox uses it |
 | Window | Per-strip EQ curve, effects, volume, on/off; phrase start; deck 1 levels |
 
 Things to know:
 
-- **CUE light vs sound**: the light belongs to Rekordbox, the mixer keeps its own CUE state. Pressing CUE while the mixer isn't running puts them out of step: click CUE in the mixer window once to realign.
+- **Lights**: the hub drives deck 2's pad and CUE lights and refreshes them every 2 s, so they always show the mixer's state while it runs.
+- **Beat FX** turning on, off or changing type lands at each strip's next loop pass (the kick: within a beat; the demo's drone: up to 32 beats); the wet amount and echo length change at once. M7 removes that wait.
+- **Tempo**: never step the Link tempo in one jump (e.g. from code): Sonic Pi's loops throw "thread got too far behind time" and die. The slider is gradual and safe.
+- **After a mixer restart**, Sonic Pi keeps its last master volume until deck 2's fader moves. The window's error label shows Sonic Pi runtime errors; a successful Run clears it.
 - **Don't `define :song` or `:strip`** in your own buffers: a Sonic Pi `define` replaces the library function for every buffer until Sonic Pi restarts. (The library avoids `mix` for this reason: your techno toolkit defines it.)
 - Strips remember on/off and settings across Run. A strip muted with a pad stays silent after Run until you press its pad again.
 - Meters and the clip warning are estimates from what Sonic Pi plays; Rekordbox's level isn't included.
