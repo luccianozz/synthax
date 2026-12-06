@@ -368,6 +368,8 @@ class Hub(QObject):
             self.saver.flush()
             loaded = load_mix(mix_path(song, self.mixes_root))
             self.state.strips = loaded.strips
+            self.state.scenes = loaded.scenes
+            self.scenes_changed.emit()
             self.song = song
         self.state.order = []
         self._changed(save=False)

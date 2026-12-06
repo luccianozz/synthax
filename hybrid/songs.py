@@ -1,10 +1,12 @@
 """What the song browser lists: this repo's songs, Sonic Pi's buffers, extra folders."""
+import re
 import tomllib
 from pathlib import Path
 
 REPO_SONGS = Path(__file__).resolve().parents[1] / "sonicpi"
 SONIC_PI_STORE = Path.home() / ".sonic-pi" / "store" / "default"
 CONFIG = Path("hybrid.toml")      # optional: songs_dirs = ["~/DJMusic/sonicpi"]
+SONG_RE = re.compile(r"^\s*(song|strip|live_loop)\s", re.M)   # a file that plays something; the library has none
 WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
 
@@ -37,6 +39,6 @@ def list_songs(dirs) -> list:
             continue
         for p in d.iterdir():
             label = _label(p) if p.is_file() else None
-            if label and p.stat().st_size and p.read_text(errors="replace").strip():
+            if label and p.stat().st_size and SONG_RE.search(p.read_text(errors="replace")):
                 out.append((label, p))
     return sorted(out, key=lambda x: x[0])

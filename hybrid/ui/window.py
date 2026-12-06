@@ -32,7 +32,7 @@ class TopBar(QWidget):
         self.error.setStyleSheet("color: #e53935")
         self.centre_button = QPushButton("Centre tempo")
         lay = QHBoxLayout(self)
-        for w in (self.bpm, self.centre_button, self.position, self.phrase, self.phrase_button):
+        for w in (self.bpm, self.centre_button, self.position, QLabel("·"), self.phrase, self.phrase_button):
             lay.addWidget(w)
         lay.addStretch()
         lay.addWidget(self.error)

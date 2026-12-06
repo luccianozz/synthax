@@ -13,3 +13,10 @@ def test_list_songs_labels_and_skips_empty(tmp_path):
     (store / "cached_samples").mkdir()
     songs = list_songs([rb, store, tmp_path / "missing"])
     assert songs == [("Sonic Pi buffer 3", store / "workspace_three.spi"), ("deep_minimal", rb / "deep_minimal.rb")]
+
+
+def test_list_songs_skips_files_without_a_song(tmp_path):
+    (tmp_path / "strip.rb").write_text("# library\ndef strip(name, &body)\nend\n")
+    (tmp_path / "jam.rb").write_text("live_loop :a do\n sleep 1\nend\n")
+    (tmp_path / "set.rb").write_text("song :x\nstrip :k do\nend\n")
+    assert [l for l, _ in list_songs([tmp_path])] == ["jam", "set"]

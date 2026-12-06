@@ -411,3 +411,19 @@ def test_scene_quantize_phrase(hub_with_link):
     hub.scheduler.timer_factory = lambda ms, fn: None
     hub.handle_action(Action("scene", 0, 1.0))
     assert hub.scheduler.pending == {"scene": 128.0}
+
+
+def test_song_switch_loads_scenes_and_keeps_them_on_save(hub, tmp_path):
+    from hybrid.mixfile import load_mix, mix_path, save_mix
+    from hybrid.scenes import snapshot
+    from hybrid.state import MixerState
+    m = MixerState()
+    m.register(["kick"])
+    m.scenes[2] = snapshot(m, "drop")
+    save_mix(mix_path("s", tmp_path), m)
+    hub.handle_osc("/hub/song", ["s"])
+    assert hub.state.scenes[2]["name"] == "drop"
+    hub.handle_osc("/hub/register", ["kick", 0])
+    hub.screen_edit(lambda s: setattr(s.strips["kick"], "volume", 0.4))
+    hub.saver.flush()
+    assert load_mix(mix_path("s", tmp_path)).scenes[2]["name"] == "drop"
