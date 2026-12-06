@@ -47,6 +47,9 @@ def __mix_strip_eq_opts(st)
   __mix_eq_opts(*st[:eq].flatten)
 end
 
+# Headphone copy level. In fx_sound_out_stereo's graph the copy to `output` is
+# in * pre_amp * pre_mix, while the pass-through to the speakers is
+# in * pre_amp * amp (mix does nothing). So only pre_mix gates the headphones.
 def __mix_cue_amp
   $__mix_master[:cue] ? $__mix_master[:cue_level] : 0
 end
@@ -92,7 +95,7 @@ def strip(name, &body)
     st = $__mix_strips[name] || __mix_strip_defaults
     m = $__mix_master
     specs = [[:m_level, :level, { amp: m[:volume] }],
-             [:cue, :sound_out_stereo, { output: 3, amp: __mix_cue_amp }]]
+             [:cue, :sound_out_stereo, { output: 3, pre_mix: __mix_cue_amp }]]
     MIX_MASTER_EQ_NODES.times { |i| specs << [:"m_eq#{i}", :eq, __mix_master_eq_opts] }
     specs << [:s_level, :level, { amp: st[:on] ? st[:volume] : 0 }]
     specs << [:s_eq, :eq, __mix_strip_eq_opts(st)]
@@ -128,7 +131,7 @@ def __mix_listen
     eq = __mix_master_eq_opts
     $__mix_nodes.each_value do |n|
       control n[:m_level], amp: m[:volume] if n[:m_level]
-      control n[:cue], amp: __mix_cue_amp if n[:cue]
+      control n[:cue], pre_mix: __mix_cue_amp if n[:cue]
       MIX_MASTER_EQ_NODES.times { |i| control n[:"m_eq#{i}"], **eq if n[:"m_eq#{i}"] }
     end
   end
