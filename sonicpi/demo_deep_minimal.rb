@@ -3,7 +3,7 @@
 # Effects that were wrapped around each loop now live in the mixer
 # (mixes/deep_minimal.mix.json); add them there with "+ add fx".
 
-mix :deep_minimal
+song :deep_minimal
 use_debug false
 
 strip :kick do

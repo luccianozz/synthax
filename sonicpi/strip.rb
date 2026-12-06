@@ -3,7 +3,7 @@
 #   run_file "/Users/lucianozavalazelada/PycharmProjects/synthax/sonicpi/strip.rb"
 #
 # In a buffer:
-#   mix :deep_minimal          # names the song (settings: mixes/deep_minimal.mix.json)
+#   song :deep_minimal         # names the song (settings: mixes/deep_minimal.mix.json)
 #   strip :kick do ... end     # like live_loop, plus EQ, effects, level, headphone cue
 #
 # Each strip is wrapped, outermost first:
@@ -73,9 +73,11 @@ module MixHits
 end
 singleton_class.prepend(MixHits) unless singleton_class.include?(MixHits)
 
-def mix(song)
+# Not called `mix`: buffers commonly `define :mix` themselves, and a Sonic Pi
+# define replaces any method of the same name for every buffer until restart.
+def song(name)
   $__mix_order = 0
-  osc_send *$__mix_hub, "/hub/song", song.to_s
+  osc_send *$__mix_hub, "/hub/song", name.to_s
   __mix_listen
 end
 
@@ -103,7 +105,7 @@ def strip(name, &body)
   end
 end
 
-# Control loops: started (or kept) by every mix/strip call, so they survive Stop.
+# Control loops: started (or kept) by every song/strip call, so they survive Stop.
 def __mix_listen
   live_loop :__mix_in_strip do
     use_real_time
